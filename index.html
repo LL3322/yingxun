@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#080e1b">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; img-src 'self' data:; style-src 'self'; media-src 'self' blob: https://upload.wikimedia.org; connect-src 'self' blob: https://dash.akamaized.net https://upload.wikimedia.org https://api.bgm.tv https://www.wikidata.org; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <title>映寻 · 电影与动画搜索</title>
+  <link rel="icon" href="mark.svg">
+  <link rel="preload" as="image" href="lake.webp">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="main.js"></script>
+</head>
+<body>
+<header class="hero">
+ <nav class="wide">
+   <a href="./" class="brand"><img width="39" height="39" src="mark.svg" alt="">映寻</a>
+   <div class="nav-actions">
+     <button id="local"><i data-icon="folder"></i>本地播放</button>
+     <input type="file" id="files" accept="video/*,.mkv,.mov,.webm,.m4v" multiple hidden>
+     <button id="history"><i data-icon="clock"></i>记录</button>
+     <button id="help" title="使用说明与来源" aria-label="使用说明与来源"><i data-icon="info"></i></button>
+   </div>
+ </nav>
+ <div class="center">
+  <h1>今天想看什么？</h1>
+  <form id="finder" autocomplete="off" role="search">
+    <i data-icon="search"></i>
+    <input id="query" type="text" maxlength="1200" enterkeyhint="search" spellcheck="false" placeholder="搜片名、动漫，或粘贴影片链接" aria-label="搜索影片或粘贴链接" role="combobox" aria-expanded="false" aria-controls="suggestions" aria-autocomplete="list">
+    <button type="button" id="clear" aria-label="清空搜索" hidden><i data-icon="close"></i></button>
+    <button class="accent" type="submit">搜索</button>
+    <div id="suggestions" role="listbox" aria-label="搜索建议" hidden></div>
+  </form>
+ </div>
+</header>
+<main class="wide">
+  <div class="tools">
+    <div id="types" role="group" aria-label="类型"></div>
+    <button id="filter" aria-expanded="false" aria-controls="more"><i data-icon="filter"></i>筛选<span></span></button>
+  </div>
+  <section id="more" aria-label="按条件筛选" hidden>
+    <label>地区<select id="region" aria-label="地区"></select></label>
+    <label>年份<select id="year" aria-label="年份"></select></label>
+    <label>题材<select id="genre" aria-label="题材"></select></label>
+    <button id="reset">重置筛选</button>
+  </section>
+  <div class="summary">
+    <h2 id="heading">发现影片</h2><small id="total" aria-live="polite"></small>
+    <label class="switch"><input type="checkbox" id="ready">仅看可播</label>
+  </div>
+  <p id="notice" role="status"></p>
+  <section id="list" aria-label="影片列表"></section>
+  <button id="moreRows" hidden>加载更多<i data-icon="down"></i></button>
+  <footer><span>映寻</span><button id="credits">片源与授权</button><button id="privacy">搜索说明</button></footer>
+</main>
+<dialog id="info" aria-labelledby="infoTitle">
+  <div class="bar"><h2 id="infoTitle"></h2><button data-close aria-label="关闭"><i data-icon="close"></i></button></div>
+  <div id="infoBody"></div>
+</dialog>
+<dialog id="watch" aria-labelledby="watchTitle">
+ <div class="bar">
+   <h2 id="watchTitle"></h2><button data-close aria-label="关闭播放器"><i data-icon="close"></i></button>
+ </div>
+ <div id="screen" tabindex="0" aria-label="播放器">
+    <video id="video" playsinline controls preload="metadata"></video>
+    <div id="loading" role="status" hidden>正在检测片源…</div>
+    <button id="tap" hidden><i data-icon="play"></i>点击播放</button>
+ </div>
+ <div class="playtools">
+    <button id="prev" aria-label="上一集" title="上一集"><i data-icon="prev"></i></button>
+    <label id="episodeBox">选集<select id="episode" aria-label="选集"></select></label>
+    <button id="next" aria-label="下一集" title="下一集"><i data-icon="next"></i></button>
+    <label>倍速<select id="speed" aria-label="倍速"></select></label>
+    <label>比例<select id="ratio" aria-label="画面比例">
+      <option value="fit">原始</option><option value="crop">铺满</option>
+      <option value="wide">16:9</option><option value="classic">4:3</option><option value="cinema">21:9</option>
+    </select></label>
+    <div id="switchQ"></div>
+    <button id="download"><i data-icon="download"></i><span>下载</span></button>
+ </div>
+ <div class="playnote"><span id="line" role="status"></span><button id="stats">片源信息</button></div>
+ <div id="metrics" hidden></div>
+</dialog>
+<div id="toast" role="status" hidden></div>
+<noscript>请开启 JavaScript 后使用搜索和播放功能。</noscript>
+</body>
+</html>
