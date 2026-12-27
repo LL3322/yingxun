@@ -6,18 +6,29 @@
 
 ## 按来源浏览
 
-2026 年 12 月 27 日的片库共 5,854 条，其中 5,706 条有外站入口。共收录 5,806 个平台入口和 99,557 个分集链接，配音版本分别保留。有些作品跨多个来源，表中各类会重叠。
+2026 年 12 月 27 日的静态片库共 107,424 条，其中 [有外站入口](https://ll3322.github.io/yingxun/#access=offers) 的作品有 **107,297 部**。共收录 130,342 个外站入口，另有 254,784 个选集链接。每部作品只计一次，分集、外站版本和纯资料页不另计。各来源筛选可重叠。
 
-| 来源 | 作品数 | 如何使用 |
+| 来源 | 作品数 | 适用范围 |
 | --- | ---: | --- |
-| [站内片源](https://ll3322.github.io/yingxun/#access=direct) | 54 | 点「选择画质」检测播放线路。均为无声版本。 |
-| [内地平台入口](https://ll3322.github.io/yingxun/#access=domestic) | 5,666 | 合并以下三类，按片目去重。 |
-| [平台免费区](https://ll3322.github.io/yingxun/#access=free) | 5,084 | 爱奇艺免费目录和逐集标记，包括 257 部动画电影、761 部动漫。剧集只覆盖当前专辑。 |
-| [部分集免费](https://ll3322.github.io/yingxun/#access=partial) | 446 | 450 个版本共 3,721 个分集链接。只列目录中标为免费的集号，跳过缺集和付费集。 |
-| [公开节目](https://ll3322.github.io/yingxun/#access=public) | 187 | 央视网节目页。156 个节目可选集后跳转，共 6,517 个分集链接。未核实每集免费权限。 |
-| [限区入口](https://ll3322.github.io/yingxun/#access=regional) | 47 | 83 个地区性入口，包括美国广告免费目录及动画发行方合集。部分地区无法打开，集数及免费权限未实播确认。 |
+| [站内片源](https://ll3322.github.io/yingxun/#access=direct) | 54 | 均为无声版本。点「选择画质」检测当前设备和网络。 |
+| [非借阅入口](https://ll3322.github.io/yingxun/#access=watch) | 101,428 | 至少有一个内地平台或限区入口。筛选时隐藏图书馆借阅链接。 |
+| [内地平台入口](https://ll3322.github.io/yingxun/#access=domestic) | 18,150 | 以下三类的并集，按作品计数。 |
+| [平台免费区](https://ll3322.github.io/yingxun/#access=free) | 12,313 | 爱奇艺、乐视、芒果 TV、腾讯视频和风行网的免费目录或正片标记。剧集限当前专辑。 |
+| [部分集免费](https://ll3322.github.io/yingxun/#access=partial) | 3,534 | 只列出平台标记为免费的集号，保留缺集和不同配音。 |
+| [公开节目](https://ll3322.github.io/yingxun/#access=public) | 3,172 | 央视网节目和正片页。可在有节目单的作品中选集。 |
+| [限区入口](https://ll3322.github.io/yingxun/#access=regional) | 83,332 | 地区性点播、公开放映及档案馆等。部分地区打不开，部分影片含广告。 |
+| [图书馆借阅](https://ll3322.github.io/yingxun/#access=library) | 8,212 | Hoopla 需要合作图书馆的有效借阅证，片目和额度由所属馆决定。 |
 
-外站标记来自收录时的平台目录或地区索引，详情可查看出处。部分目录依据为平台返回的 JSON 数据。外站可能含广告、限制地区、要求登录或调整收费，未逐部验证完整播放和高清权限。部分年份取自平台收录日期。外站链接仅跳转，不计入站内画质数量。片库是静态快照，在线检索只补充作品资料。
+按内地平台优先、其次限区、最后借阅分组，18,150 部有内地入口，83,278 部有地区入口且暂无内地入口，5,869 部仅有图书馆借阅。平台可能调整片库、收费及地区权限，未逐一核实整片可播性、字幕、清晰度或用户所在地区的可用性。外站不会计入站内画质数量。
+
+## 数据与复核
+
+- [基础片库](films.json) 优先加载。补充片库 [world.json](world.json) 和 [extra.json](extra.json) 共享来源字段，由 [catalog.js](catalog.js) 还原。一个文件读取失败时其余片库仍然可用。海外作品可搜原文，部分中文别名来自 [Wikidata](https://www.wikidata.org/wiki/Wikidata:Data_access)。
+- 按平台作品网址、规范化片名、类型和年份等合并，辅以别名、时长、版本标记核对。电影与同名剧集或短片分开。年份可能是上架年，缺失时留空。跨语言、不同剪辑、同名作品仍可能有遗漏或误配。
+- 外站依据包括原站播放页、正片选集表和平台公开的点播目录。部分依据为 JSON 或 XML。来源包括 [Fawesome 电影目录](https://fawesome.tv/sitemaps/movies-pages.xml)、[Plex](https://watch.plex.tv/on-demand)、[加拿大国家电影局](https://www.nfb.ca/)、[Film Shortage](https://filmshortage.com/short-films/)、[Short of the Week](https://www.shortoftheweek.com/) 等。只收录有独立作品页和播放器的短片推荐，不收录影评或榜单页。
+- [Tubi](https://tubitv.com/help-center/About-Tubi/articles/4409975158043) 的新增电影链接来自[官方电影目录](https://tubitv.com/sitemap.xml)。批量收录时要求目录标为非直播且无须订阅，排除了标明在 2027 年 3 月前到期的条目。另有逐条核对的热门影视版本。实际可用范围以平台为准。
+- [Hoopla](https://www.hoopladigital.com/) 只收录核对过借阅详情的作品，排除仅有目录匹配的条目。可借范围受[合作馆限制](https://theloop.hoopladigital.com/support/articles/getting-started/what-is-hoopla-digital/)。
+- 固定[热门样本](tests/popular.json)按中文片名、年份和类型比对。200 部中有入口的从 74 部变为 83 部。优先归类后，15 部在免费区，4 部为公开节目，24 部有部分免费集，39 部仅能找到限区或同时有借阅的入口，1 部仅有借阅。其余 117 部没有匹配入口。运行 `node scripts/coverage.mjs` 可从网站片库复算。在线检索只补充资料，不参与统计。
 
 ## 如何试用
 

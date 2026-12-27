@@ -79,6 +79,7 @@ select{background:#19243a;color:#f2f5ff;border:1px solid var(--line);border-radi
 .partial{color:#93d8ec}
 .public{color:#9fbdff}
 .regional{color:#efc489}
+.library{color:#c2b6ff}
 .entry i,#infoBody a i{width:15px;height:15px}
 .quality{white-space:nowrap;height:39px;width:121px;gap:12px;border-radius:10px;background:#172138;color:#c1cee4;font-size:14px}
 .quality i,#moreRows i{width:16px;height:16px}

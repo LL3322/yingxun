@@ -6,17 +6,62 @@ export async function loadCatalog() {
   return parseCatalog(await res.json());
 }
 
+// Shared provider fields appear once per file. A missing evidence URL means the
+// watch page itself contains the offer. No playable media is inferred here.
+export function parseSupplement({providers, rows}) {
+  return rows.map(([id,title,year,type,region,genres,aliases,links]) => ({
+    id,title,year,type,region,genres:genres || [],aliases:aliases || [],
+    urls:links.map(([index,path,note,evidence]) => {
+      const [name,access,area,base,proof] = providers[index];
+      const url = base + path;
+      const source = {name,access,url,proof:evidence || proof || url,note};
+      if (area) source.area=area;
+      return source;
+    })
+  }));
+}
+export async function loadSupplements() {
+  const files = ["world.json","extra.json"];
+  const results = await Promise.allSettled(files.map(async file => {
+    const res = await fetch(new URL(file,import.meta.url),{credentials:"omit"});
+    if (!res.ok) throw new Error("扩展片库读取失败");
+    return parseSupplement(await res.json());
+  }));
+  return {
+    films: results.flatMap(r=>r.status==="fulfilled" ? r.value : []),
+    incomplete: results.some(r=>r.status==="rejected")
+  };
+}
+
 export function parseCatalog(rows) {
   if (!Array.isArray(rows)) throw new Error("片库格式错误");
   for (const film of rows) for (const link of film.urls) {
-    // Each run starts at its real episode number. A gap starts a new run.
-    if (!link.iqiyiRuns) continue;
-    link.parts = link.iqiyiRuns.flatMap(([start, ids]) => ids.split(" ").map((id,i) => {
-      if (!/^[a-zA-Z0-9]+$/.test(id) || !Number.isSafeInteger(start) || start < 1)
-        throw new Error("分集数据错误");
-      return [start+i,"https://www.iqiyi.com/v_"+id+".html"];
-    }));
+    // Only expand the episode list when opening a title or matching its URL.
+    const runs = link.iqiyiRuns || link.cctvRuns || link.mangoRuns;
+    if (!runs) continue;
+    const channel = link.iqiyiRuns ? 'iqiyi' : link.cctvRuns ? 'cctv' : 'mango';
+    const mango = channel==='mango' && link.url.match(/^https:\/\/www\.mgtv\.com\/b\/(\d+)\//);
+    Object.defineProperty(link,'parts',{enumerable:true,configurable:true,get(){
+      const parts = runs.flatMap(([start, ids]) => ids.split(" ").map((id,i) => {
+        if (!/^[a-zA-Z0-9]+$/.test(id) || !Number.isSafeInteger(start) || start < 1)
+          throw new Error("分集数据错误");
+        if (channel==='cctv') {
+          const match = id.match(/^(\d{4})(\d{2})(\d{2})([A-Za-z0-9]+)$/);
+          if (!match) throw new Error("央视分集数据错误");
+          return [start+i,`https://tv.cctv.com/${match[1]}/${match[2]}/${match[3]}/VIDE${match[4]}.shtml`];
+        }
+        if (channel==='mango') {
+          if (!mango || !/^\d+$/.test(id)) throw new Error("芒果分集数据错误");
+          return [start+i,`https://www.mgtv.com/b/${mango[1]}/${id}.html`];
+        }
+        return [start+i,"https://www.iqiyi.com/v_"+id+".html"];
+      }));
+      Object.defineProperty(link,'parts',{value:parts,enumerable:true});
+      return parts;
+    }});
     delete link.iqiyiRuns;
+    delete link.cctvRuns;
+    delete link.mangoRuns;
   }
   return rows;
 }
@@ -24,6 +69,15 @@ export function parseCatalog(rows) {
 const normalized = s => String(s ?? "").normalize("NFKC").toLowerCase()
   .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const compact = s => normalized(s).replaceAll(" ", "");
+const searchNames = new WeakMap();
+function namesFor(film) {
+  let names = searchNames.get(film);
+  if (!names) {
+    names = [film.title,...(film.aliases || [])].map(compact).filter(Boolean);
+    searchNames.set(film,names);
+  }
+  return names;
+}
 function keyForUrl(raw) {
   try {
     const u = new URL(raw);
@@ -38,6 +92,20 @@ function keyForUrl(raw) {
       const video = path.match(/^\/x\/(?:page|cover\/[a-z0-9]+)\/([a-z0-9]+)\.html$/i);
       if (video) return host + "/video/" + video[1];
     }
+    if (host === "www.fun.tv" && path === "/mediapage") {
+      const mids = u.searchParams.getAll("mid"), episodes = u.searchParams.getAll("eid");
+      if (mids.length !== 1 || !/^\d+$/.test(mids[0]) || episodes.length > 1 ||
+          (episodes.length && !/^\d+$/.test(episodes[0]))) return "";
+      return host + path + "?mid=" + mids[0] + (episodes.length ? "&eid=" + episodes[0] : "");
+    }
+    if (host === "www.hoopladigital.com") {
+      const record = path.match(/^\/(movie|television)\/[^/]+\/(\d+)$/);
+      if (record) return host + "/" + record[1] + "/" + record[2];
+    }
+    if (host === "tubitv.com") {
+      const title = path.match(/^\/(movies|series)\/(\d+)(?:\/[\w-]+)?$/);
+      if (title) return host + "/" + title[1] + "/" + title[2];
+    }
     return host + path;
   } catch { return ""; }
 }
@@ -46,37 +114,52 @@ function sharedKey(query) {
   const raw = query.match(/https?:\/\/[^\s，。；！《》【】"<>]+/i)?.[0];
   return raw && keyForUrl(raw.replace(/[.,;!）)]+$/, ""));
 }
-// Episode pages in the static catalog are canonical HTTPS URLs with no query.
+// Episode links use the canonical HTTPS path and any provider-specific identifiers.
 const partForKey = (link,key) => {
-  if (!key || !link.parts) return;
+  if (!key || !link.url.startsWith("https://" + key.split("/")[0] + "/") || !link.parts) return;
   const canonical = "https://" + key;
   return link.parts.find(([,url]) => url === canonical);
 };
 export const linkedPart = (link,query) => partForKey(link,sharedKey(query));
 
-export function searchMovies(entries, query) {
+export function searchMovies(entries, query, limit=Infinity) {
   const raw = String(query ?? "").trim();
-  if (!raw) return entries.slice();
+  if (!raw) return entries.slice(0,limit);
   const key = sharedKey(raw);
   if (key !== undefined) {
-    return key ? entries.filter(e => e.urls?.some(link => keyForUrl(link.url) === key || partForKey(link,key))) : [];
+    if (!key) return [];
+    const prefix = "https://" + key.split("/")[0] + "/";
+    const alternate = key.startsWith("youtube.com/") ? /^https:\/\/(?:(?:www\.|m\.)?youtube\.com|youtu\.be)\// :
+      key.startsWith("bilibili.com/") ? /^https:\/\/(?:www\.|m\.)?bilibili\.com\// : null;
+    return entries.filter(e => e.urls?.some(link =>
+      (key.startsWith("www.fun.tv/mediapage?mid=") && link.url.startsWith("https://" + key + "&eid=")) ||
+      ((link.url.startsWith(prefix) || alternate?.test(link.url)) && keyForUrl(link.url) === key)
+      || partForKey(link,key))).slice(0,limit);
   }
   const terms = normalized(raw).split(" ").filter(Boolean);
   if (!terms.length) return [];
+  const joined = terms.join("");
+  const years = new Set(terms.filter(w=>/^\d{4}$/.test(w)));
   function score(e) {
-    const names = [e.title, ...(e.aliases || [])].map(compact).filter(Boolean);
-    const words = terms.filter(w => !(w.length === 4 && w === String(e.year)));
+    const omitYear = years.size && years.has(String(e.year));
+    const words = omitYear ? terms.filter(w=>w!==String(e.year)) : terms;
     if (!words.length) return 1;
-    const phrase = words.join("");
+    const names = namesFor(e);
+    const phrase = omitYear ? words.join("") : joined;
     if (names[0] === phrase) return 6;
     if (names.includes(phrase)) return 5;
     if (names[0]?.startsWith(phrase)) return 4;
     if (names[0]?.includes(phrase)) return 3;
-    if (names.some(n => n.includes(phrase))) return 2;
+    if (names.length>1 && names.some(n => n.includes(phrase))) return 2;
+    if (words.length===1) return 0;
     return words.every(w => names.some(n => n.includes(w))) ? 1 : 0;
   }
-  return entries.map(e => [e, score(e)]).filter(([,n]) => n)
-    .sort((a,b) => b[1] - a[1]).map(([e]) => e);
+  const ranked = Array.from({length:7},()=>[]);
+  for (const e of entries) {
+    const n = score(e);
+    if (n && ranked[n].length < limit) ranked[n].push(e);
+  }
+  return ranked.reverse().flat().slice(0,limit);
 }
 
 // Never send shared URLs, email addresses, phone numbers, account tokens or pasted text.

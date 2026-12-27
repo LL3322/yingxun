@@ -57,13 +57,18 @@ export function sourceGroups(episode) {
 
 export function filterMovies(entries, f){
   const direct = f.access==='direct' || f.access==='ready';
+  const matches = u => {
+    if (f.access==='offers') return !!u.access;
+    if (f.access==='watch') return !!u.access && u.access!=='library';
+    if (f.access==='domestic') return ['free','partial','public'].includes(u.access);
+    return u.access===f.access;
+  };
   return entries.filter(m=>
     (!f.type || f.type===m.type) &&
     (!f.region || f.region===m.region) &&
     (!f.genre || m.genres?.includes(f.genre)) &&
     (!f.year || (f.year==='old'?m.year>0&&m.year<2000:f.year===String(m.year))) &&
-    (!f.access || direct || m.urls?.some(u=>f.access==='domestic'
-      ? ['free','partial','public'].includes(u.access) : u.access===f.access)) &&
+    (!f.access || direct || m.urls?.some(matches)) &&
     (!(f.ready || direct) || m.episodes?.some(e=>sourceGroups(e).some(([,list])=>list.length)))
   );
 }
