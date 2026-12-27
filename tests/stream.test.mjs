@@ -105,6 +105,28 @@ test('same-site MP4, VP9 and AV1 selection, malformed media and unsafe addresses
   assert.deepEqual(Buffer.from(await blob.arrayBuffer()),init);
 });
 
+test('WebM quality counts exclude mismatched frame sizes in both probe modes',async()=>{
+  fakeBrowser(); // Metadata reports 1280 × 720 for each URL.
+  globalThis.fetch = async () => new Response(Buffer.from([26,69,223,163]),{status:206});
+  const sources = [
+    {kind:'webm',url:'./match.webm',width:1280,quality:720},
+    {kind:'webm',url:'./aspect.webm',width:1279,quality:720,displaySize:[1280,720]},
+    {kind:'webm',url:'./unknown-aspect.webm',width:1279,quality:720},
+    {kind:'webm',url:'./mixed.webm',width:1279,quality:720,displaySize:[1280,721]},
+    {kind:'webm',url:'./wrong-width.webm',width:1440,quality:720},
+    {kind:'webm',url:'./wrong-height.webm',width:1280,quality:1080},
+    {kind:'webm',url:'./legacy.webm',quality:720}
+  ];
+  for (const deep of [false,true]) {
+    const hits = [];
+    const found = await probeSources(sources,{deep,onHit:s=>hits.push(s)});
+    for (const list of [hits,found]) {
+      assert.deepEqual(list.map(s=>new URL(s.url).pathname).sort(),
+        ['/library/aspect.webm','/library/legacy.webm','/library/match.webm']);
+    }
+  }
+});
+
 test('aborted measurements and downloads do not report successful results',async()=>{
   fakeBrowser();
   const ctl = new AbortController();

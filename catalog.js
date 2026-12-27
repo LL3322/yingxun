@@ -17,6 +17,10 @@ function keyForUrl(raw) {
     if (!/^https?:$/.test(u.protocol) || u.username || u.password || u.port) return "";
     const host = /^(?:www\.|m\.)?bilibili\.com$/.test(u.hostname) ? "bilibili.com" : u.hostname;
     const path = u.pathname.replace(/\/+$/, "");
+    if (/^(?:(?:www\.|m\.)?youtube\.com|youtu\.be)$/.test(host)) {
+      const ids = host === "youtu.be" ? [path.slice(1)] : path === "/watch" ? u.searchParams.getAll("v") : [];
+      return ids.length === 1 && /^[\w-]{11}$/.test(ids[0]) ? "youtube.com/watch?v=" + ids[0] : "";
+    }
     if (host === "v.qq.com") {
       const video = path.match(/^\/x\/(?:page|cover\/[a-z0-9]+)\/([a-z0-9]+)\.html$/i);
       if (video) return host + "/video/" + video[1];
@@ -25,13 +29,19 @@ function keyForUrl(raw) {
   } catch { return ""; }
 }
 
+function sharedKey(query) {
+  const raw = query.match(/https?:\/\/[^\s，。；！《》【】"<>]+/i)?.[0];
+  return raw && keyForUrl(raw.replace(/[.,;!）)]+$/, ""));
+}
+const partForKey = (link,key) => key && link.parts?.find(([,url]) => keyForUrl(url) === key);
+export const linkedPart = (link,query) => partForKey(link,sharedKey(query));
+
 export function searchMovies(entries, query) {
   const raw = String(query ?? "").trim();
   if (!raw) return entries.slice();
-  const url = raw.match(/https?:\/\/[^\s，。；！《》【】"<>]+/i);
-  if (url) {
-    const key = keyForUrl(url[0].replace(/[.,;!）)]+$/, ""));
-    return key ? entries.filter(e => e.urls?.some(link => keyForUrl(link.url) === key)) : [];
+  const key = sharedKey(raw);
+  if (key !== undefined) {
+    return key ? entries.filter(e => e.urls?.some(link => keyForUrl(link.url) === key || partForKey(link,key))) : [];
   }
   const terms = normalized(raw).split(" ").filter(Boolean);
   if (!terms.length) return [];

@@ -47,7 +47,14 @@
   </section>
   <div class="summary">
     <h2 id="heading">发现影片</h2><small id="total" aria-live="polite"></small>
-    <label class="switch"><input type="checkbox" id="ready">仅看可播</label>
+    <select id="access" aria-label="按播放来源筛选">
+      <option value="">全部来源</option>
+      <option value="direct">站内片源</option>
+      <option value="ready">站内可播检测</option>
+      <option value="free">平台免费区</option>
+      <option value="public">公开节目</option>
+      <option value="regional">限区免费</option>
+    </select>
   </div>
   <p id="notice" role="status"></p>
   <section id="list" aria-label="影片列表"></section>

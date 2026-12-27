@@ -1,7 +1,8 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
-import {loadCatalog,searchMovies,searchOnline} from "../catalog.js";
+import {loadCatalog,searchMovies,searchOnline,linkedPart} from "../catalog.js";
+import {builtin,filterMovies,mergeFilms,sourceGroups} from "../library.js";
 
 const data = JSON.parse(await readFile(new URL("../films.json",import.meta.url),"utf8"));
 const reply = body => new Response(JSON.stringify(body), {headers:{"Content-Type":"application/json"}});
@@ -13,13 +14,91 @@ test("local metadata and portable path",async t=>{
   assert.deepEqual(await loadCatalog(),data);
   assert.ok(data.length>=100);
   assert.equal(new Set(data.map(e=>e.id)).size,data.length);
-  assert.equal(data.filter(e=>e.urls.length).length,56);
+  assert.equal(data.filter(e=>e.id.startsWith("local-") && e.urls.some(u=>!u.access)).length,56);
   assert.ok(!data.some(e=>e.title==="大雄兔"));
   for (const e of data) {
     assert.ok(e.title && e.region && Number.isInteger(e.year));
     assert.ok(["电影","动画电影","剧集","动漫"].includes(e.type));
     for (const link of e.urls) assert.equal(new URL(link.url).protocol,"https:");
   }
+});
+test("external offers have evidence, are unique, and do not create video quality tiers",()=>{
+  const offers=data.flatMap(f=>f.urls).filter(u=>u.access);
+  assert.equal(offers.length,903);
+  assert.equal(new Set(offers.map(u=>u.url)).size,offers.length);
+  for(const u of offers){
+    assert.equal(new URL(u.proof).protocol,"https:");
+    assert.ok(u.note && u.name);
+    assert.ok(["free","public","regional"].includes(u.access));
+    if(u.access==="free")assert.equal(new URL(u.url).hostname,"www.iqiyi.com");
+    if(u.access==="public")assert.equal(new URL(u.url).hostname,"tv.cctv.com");
+    assert.equal(!!u.area,u.access==="regional");
+  }
+  const select=(access,type)=>filterMovies(data,{access,type});
+  assert.equal(select("free").length,855);
+  assert.equal(select("free","动画电影").length,102);
+  assert.equal(select("public").length,38);
+  assert.equal(select("regional").length,9);
+  assert.equal(select("regional").filter(f=>f.urls.some(u=>u.area==="美国")).length,8);
+  const mr=searchMovies(data,"一人之下")[0];
+  assert.equal(mr.title,"一人之下");
+  assert.ok(mr.urls.some(u=>u.access==="free"));
+  assert.ok(sourceGroups(mr.episodes?.[0]).every(([,sources])=>!sources.length));
+  assert.deepEqual(filterMovies([mr],{access:"direct"}),[]);
+});
+test("direct films retain their permissions page, dimensions and optional external offer",()=>{
+  const direct=filterMovies(data,{access:"direct"});
+  assert.equal(direct.length,46);
+  assert.equal(filterMovies([...builtin,...data],{access:"ready"}).length,54);
+  assert.equal(filterMovies(direct,{access:"free"}).length,3);
+  const files=direct.flatMap(f=>{
+    assert.ok(f.silent && f.author && f.urls[0].url.startsWith("https://commons.wikimedia.org/wiki/File:"));
+    return f.episodes.flatMap(e=>e.sources);
+  });
+  assert.equal(files.length,57);
+  assert.equal(new Set(files.map(s=>s.url)).size,files.length);
+  assert.equal(files.filter(s=>s.quality===1080).length,19);
+  for(const file of files){
+    assert.equal(file.kind,"webm");
+    assert.ok(file.width>0 && file.quality>0 && file.bytes>0 && file.bitrate>0);
+    assert.equal(new URL(file.url).hostname,"upload.wikimedia.org");
+    if(file.displaySize){
+      assert.ok(file.url.includes("/transcoded/"));
+      const [w,h]=file.displaySize;
+      assert.equal(Math.abs(w-file.width)+Math.abs(h-file.quality),1);
+    }
+  }
+});
+test("shared YouTube addresses match the exact video, ignoring playback and tracking parameters",()=>{
+  for (const url of ["https://youtu.be/gBAZcBOkVXU?t=10","https://m.youtube.com/watch?ref=x&v=gBAZcBOkVXU"]){
+    assert.deepEqual(searchMovies(data,url).map(f=>f.title),["葬送的芙莉莲"]);
+  }
+  for (const url of ["https://www.youtube.com/watch","https://www.youtube.com/watch?v=aBAZcBOkVXU",
+    "https://www.youtube.com/watch?v=gBAZcBOkVXU&v=other","https://youtu.be/gBAZcBOkVXUX",
+    "https://youtube.com.example.net/watch?v=gBAZcBOkVXU"])assert.deepEqual(searchMovies(data,url),[]);
+});
+test("CCTV episode numbers and pasted links include gaps and distinguish different versions",()=>{
+  const groups=data.flatMap(f=>f.urls).filter(u=>u.parts);
+  assert.equal(groups.length,25);
+  assert.equal(groups.flatMap(u=>u.parts).length,1336);
+  for(const {parts} of groups){
+    let prior=0;
+    for(const [number,url] of parts){
+      assert.ok(number>prior);
+      assert.match(url,/^https:\/\/tv\.cctv\.com\/\d{4}\/\d\d\/\d\d\/VIDE\w+\.shtml$/);
+      prior=number;
+    }
+  }
+  const show=searchMovies(data,"水浒传 1998")[0];
+  const link=show.urls.find(u=>u.parts);
+  assert.equal(link.parts.length,42);
+  assert.deepEqual(link.parts.slice(21,23).map(p=>p[0]),[22,24]);
+  const pasted="分享 "+link.parts[22][1]+"?x=1";
+  assert.deepEqual(searchMovies(data,pasted),[show]);
+  assert.equal(linkedPart(link,pasted)[0],24);
+  const versions=searchMovies(data,"西游记").filter(f=>f.title==="西游记");
+  assert.deepEqual(versions.map(f=>f.year).sort(),[1986,1999]);
+  assert.equal(mergeFilms([versions[0]],[{...versions[1],year:1986}]).length,2);
 });
 test("Chinese, alternate names, directors, multiple versions and custom entries",()=>{
   const titles=q=>searchMovies(data,q).map(e=>e.title);

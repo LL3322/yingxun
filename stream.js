@@ -145,6 +145,13 @@ async function testNative(source,signal) {
       task.signal.addEventListener('abort',fail,{ once:true });
       v.onloadedmetadata = () => {
         if (!v.videoWidth || !v.videoHeight || !(v.duration > 0)) return fail();
+        // Some Commons transcodes use non-square pixels. Accept only the coded
+        // dimensions or the exact alternate display pair observed for that file.
+        if (source.kind === 'webm' && source.width != null) {
+          const matches = (w,h) => v.videoWidth === w && v.videoHeight === h;
+          if (!matches(source.width,source.quality) &&
+              !matches(source.displaySize?.[0],source.displaySize?.[1])) return fail();
+        }
         resolve();
       };
       v.onerror = fail;

@@ -56,17 +56,19 @@ export function sourceGroups(episode) {
 }
 
 export function filterMovies(entries, f){
+  const direct = f.access==='direct' || f.access==='ready';
   return entries.filter(m=>
     (!f.type || f.type===m.type) &&
     (!f.region || f.region===m.region) &&
     (!f.genre || m.genres?.includes(f.genre)) &&
     (!f.year || (f.year==='old'?m.year>0&&m.year<2000:f.year===String(m.year))) &&
-    (!f.ready || m.episodes?.some(e=>sourceGroups(e).some(([,list])=>list.length)))
+    (!f.access || direct || m.urls?.some(u=>u.access===f.access)) &&
+    (!(f.ready || direct) || m.episodes?.some(e=>sourceGroups(e).some(([,list])=>list.length)))
   );
 }
 
 export function mergeFilms(list, extra) {
-  const key=m=>m.title.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'')+'|'+m.year;
+  const key=m=>m.title.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'')+'|'+m.year+'|'+m.type;
   const seen=new Map(list.map(m=>[key(m),m]));
   const result=list.slice();
   for(const item of extra){
