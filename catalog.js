@@ -3,8 +3,21 @@
 export async function loadCatalog() {
   const res = await fetch(new URL("./films.json", import.meta.url), {credentials:"omit"});
   if (!res.ok) throw new Error("本地片库读取失败");
-  const rows = await res.json();
+  return parseCatalog(await res.json());
+}
+
+export function parseCatalog(rows) {
   if (!Array.isArray(rows)) throw new Error("片库格式错误");
+  for (const film of rows) for (const link of film.urls) {
+    // Each run starts at its real episode number. A gap starts a new run.
+    if (!link.iqiyiRuns) continue;
+    link.parts = link.iqiyiRuns.flatMap(([start, ids]) => ids.split(" ").map((id,i) => {
+      if (!/^[a-zA-Z0-9]+$/.test(id) || !Number.isSafeInteger(start) || start < 1)
+        throw new Error("分集数据错误");
+      return [start+i,"https://www.iqiyi.com/v_"+id+".html"];
+    }));
+    delete link.iqiyiRuns;
+  }
   return rows;
 }
 
@@ -33,7 +46,12 @@ function sharedKey(query) {
   const raw = query.match(/https?:\/\/[^\s，。；！《》【】"<>]+/i)?.[0];
   return raw && keyForUrl(raw.replace(/[.,;!）)]+$/, ""));
 }
-const partForKey = (link,key) => key && link.parts?.find(([,url]) => keyForUrl(url) === key);
+// Episode pages in the static catalog are canonical HTTPS URLs with no query.
+const partForKey = (link,key) => {
+  if (!key || !link.parts) return;
+  const canonical = "https://" + key;
+  return link.parts.find(([,url]) => url === canonical);
+};
 export const linkedPart = (link,query) => partForKey(link,sharedKey(query));
 
 export function searchMovies(entries, query) {

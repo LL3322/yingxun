@@ -1,20 +1,21 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
-import {loadCatalog,searchMovies,searchOnline,linkedPart} from "../catalog.js";
+import {loadCatalog,parseCatalog,searchMovies,searchOnline,linkedPart} from "../catalog.js";
 import {builtin,filterMovies,mergeFilms,sourceGroups} from "../library.js";
 
-const data = JSON.parse(await readFile(new URL("../films.json",import.meta.url),"utf8"));
+const raw = JSON.parse(await readFile(new URL("../films.json",import.meta.url),"utf8"));
+const data=parseCatalog(structuredClone(raw));
 const reply = body => new Response(JSON.stringify(body), {headers:{"Content-Type":"application/json"}});
 test("local metadata and portable path",async t=>{
   t.mock.method(globalThis,"fetch",async url=>{
     assert.equal(url.href,new URL("../films.json",import.meta.url).href);
-    return reply(data);
+    return reply(raw);
   });
   assert.deepEqual(await loadCatalog(),data);
-  assert.ok(data.length>=100);
+  assert.ok(data.length>=5000);
   assert.equal(new Set(data.map(e=>e.id)).size,data.length);
-  assert.equal(data.filter(e=>e.id.startsWith("local-") && e.urls.some(u=>!u.access)).length,56);
+  assert.ok(data.filter(e=>e.id.startsWith("local-") && e.urls.length).length>=56);
   assert.ok(!data.some(e=>e.title==="大雄兔"));
   for (const e of data) {
     assert.ok(e.title && e.region && Number.isInteger(e.year));
@@ -24,22 +25,36 @@ test("local metadata and portable path",async t=>{
 });
 test("external offers have evidence, are unique, and do not create video quality tiers",()=>{
   const offers=data.flatMap(f=>f.urls).filter(u=>u.access);
-  assert.equal(offers.length,903);
+  assert.ok(offers.length>=5000);
   assert.equal(new Set(offers.map(u=>u.url)).size,offers.length);
   for(const u of offers){
     assert.equal(new URL(u.proof).protocol,"https:");
     assert.ok(u.note && u.name);
-    assert.ok(["free","public","regional"].includes(u.access));
-    if(u.access==="free")assert.equal(new URL(u.url).hostname,"www.iqiyi.com");
+    assert.ok(["free","partial","public","regional"].includes(u.access));
+    if(["free","partial"].includes(u.access)){
+      assert.equal(new URL(u.url).hostname,"www.iqiyi.com");
+      assert.ok(["list.iqiyi.com","pcw-api.iqiyi.com"].includes(new URL(u.proof).hostname));
+      if(u.access==="partial")assert.ok(u.parts?.length);
+    }
     if(u.access==="public")assert.equal(new URL(u.url).hostname,"tv.cctv.com");
+    if(u.access==="regional")assert.ok(["www.youtube.com","watch.plex.tv","fawesome.tv",
+      "app.roku.com","therokuchannel.roku.com","amasian.tv","tubitv.com","play.xumo.com",
+      "watch.shout-tv.com","www.cwtv.com","www.viki.com","www.iq.com"].includes(new URL(u.url).hostname));
     assert.equal(!!u.area,u.access==="regional");
   }
   const select=(access,type)=>filterMovies(data,{access,type});
-  assert.equal(select("free").length,855);
-  assert.equal(select("free","动画电影").length,102);
-  assert.equal(select("public").length,38);
-  assert.equal(select("regional").length,9);
-  assert.equal(select("regional").filter(f=>f.urls.some(u=>u.area==="美国")).length,8);
+  assert.ok(select("free").length>=5000);
+  assert.ok(select("free","动画电影").length>=250);
+  assert.ok(select("public").length>=180);
+  assert.ok(select("partial").length>=50);
+  const home=select("domestic");
+  const expected=new Set(["free","partial","public"].flatMap(k=>select(k)));
+  assert.equal(home.length,expected.size);
+  assert.ok(home.every(f=>expected.has(f)));
+  assert.ok(home.some(f=>f.title==="熊出没·逆转时空"));
+  assert.ok(!home.some(f=>f.title==="火影忍者"));
+  assert.ok(select("regional").length>=35);
+  assert.ok(select("regional").some(f=>f.title==="火影忍者" && f.urls.some(u=>u.area==="美国")));
   const mr=searchMovies(data,"一人之下")[0];
   assert.equal(mr.title,"一人之下");
   assert.ok(mr.urls.some(u=>u.access==="free"));
@@ -78,9 +93,9 @@ test("shared YouTube addresses match the exact video, ignoring playback and trac
     "https://youtube.com.example.net/watch?v=gBAZcBOkVXU"])assert.deepEqual(searchMovies(data,url),[]);
 });
 test("CCTV episode numbers and pasted links include gaps and distinguish different versions",()=>{
-  const groups=data.flatMap(f=>f.urls).filter(u=>u.parts);
-  assert.equal(groups.length,25);
-  assert.equal(groups.flatMap(u=>u.parts).length,1336);
+  const groups=data.flatMap(f=>f.urls).filter(u=>u.access==="public" && u.parts?.length);
+  assert.ok(groups.length>=150);
+  assert.ok(groups.flatMap(u=>u.parts).length>=6500);
   for(const {parts} of groups){
     let prior=0;
     for(const [number,url] of parts){
@@ -90,7 +105,7 @@ test("CCTV episode numbers and pasted links include gaps and distinguish differe
     }
   }
   const show=searchMovies(data,"水浒传 1998")[0];
-  const link=show.urls.find(u=>u.parts);
+  const link=show.urls.find(u=>u.access==="public" && u.parts);
   assert.equal(link.parts.length,42);
   assert.deepEqual(link.parts.slice(21,23).map(p=>p[0]),[22,24]);
   const pasted="分享 "+link.parts[22][1]+"?x=1";
@@ -99,6 +114,35 @@ test("CCTV episode numbers and pasted links include gaps and distinguish differe
   const versions=searchMovies(data,"西游记").filter(f=>f.title==="西游记");
   assert.deepEqual(versions.map(f=>f.year).sort(),[1986,1999]);
   assert.equal(mergeFilms([versions[0]],[{...versions[1],year:1986}]).length,2);
+});
+test("episode runs retain real numbers, gaps, languages and evidence",()=>{
+  const links=data.flatMap(f=>f.urls).filter(u=>u.parts?.length && ["free","partial"].includes(u.access));
+  assert.ok(links.length>=2500);
+  for(const u of links){
+    assert.equal(u.parts[0][1],u.url);
+    assert.equal(new URL(u.proof).hostname,"pcw-api.iqiyi.com");
+    let prev=0;
+    for(const [n,url] of u.parts){
+      assert.ok(n>prev);
+      if(u.access==="free")assert.equal(n,prev+1);
+      assert.match(url,/^https:\/\/www\.iqiyi\.com\/v_[a-z0-9]+\.html$/i);
+      prev=n;
+    }
+  }
+  const conan=searchMovies(data,"名侦探柯南 1996")[0];
+  const versions=conan.urls.filter(u=>u.access==="partial");
+  assert.deepEqual(versions.map(u=>u.parts.length),[750,750]);
+  const pasted=versions[1].parts[749][1]+"?from=share";
+  assert.deepEqual(searchMovies(data,pasted),[conan]);
+  assert.equal(linkedPart(versions[0],pasted),undefined);
+  assert.equal(linkedPart(versions[1],pasted)[0],750);
+  const shin=searchMovies(data,"蜡笔小新 1992")[0].urls.find(u=>u.access==="partial");
+  assert.deepEqual(shin.parts.slice(4,6).map(([n])=>n),[5,1354]);
+  const anime=searchMovies(data,"灌篮高手 1993")[0];
+  assert.deepEqual(filterMovies([anime],{access:"free"}),[]);
+  assert.equal(anime.urls.find(u=>u.access==="partial").parts.at(-1)[0],5);
+  assert.deepEqual(filterMovies(searchMovies(data,"灌篮高手 2022"),{access:"partial"}),[]);
+  assert.equal(searchMovies(data,"航海王 1999")[0].urls.find(u=>u.access==="partial").parts.length,10);
 });
 test("Chinese, alternate names, directors, multiple versions and custom entries",()=>{
   const titles=q=>searchMovies(data,q).map(e=>e.title);

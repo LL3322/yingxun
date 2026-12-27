@@ -76,6 +76,7 @@ select{background:#19243a;color:#f2f5ff;border:1px solid var(--line);border-radi
 .actions{gap:28px;flex:none}
 .entry{color:#b1beda;font-size:14px;min-height:40px;gap:5px}
 .free{color:#7de0c0}
+.partial{color:#93d8ec}
 .public{color:#9fbdff}
 .regional{color:#efc489}
 .entry i,#infoBody a i{width:15px;height:15px}
@@ -114,6 +115,7 @@ dialog::backdrop{background:#020610c9;backdrop-filter:blur(6px)}
 .channel+.channel{margin-top:0}
 .channel small{display:inline-block;margin-left:10px;font-size:13px;font-weight:500}
 .channelLinks{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;margin-top:10px}
+.channelLinks select{min-width:0;max-width:100%;font-variant-numeric:tabular-nums}
 #infoBody .channelLinks a{margin:0;font-size:13px}
 #infoBody .channelLinks a:first-of-type{padding:6px 13px;color:white;background:#5266e6;border-radius:9px;min-height:38px;font-size:14px}
 #infoBody .channelLinks a:first-of-type:hover{background:#6879ff}

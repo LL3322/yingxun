@@ -62,7 +62,8 @@ export function filterMovies(entries, f){
     (!f.region || f.region===m.region) &&
     (!f.genre || m.genres?.includes(f.genre)) &&
     (!f.year || (f.year==='old'?m.year>0&&m.year<2000:f.year===String(m.year))) &&
-    (!f.access || direct || m.urls?.some(u=>u.access===f.access)) &&
+    (!f.access || direct || m.urls?.some(u=>f.access==='domestic'
+      ? ['free','partial','public'].includes(u.access) : u.access===f.access)) &&
     (!(f.ready || direct) || m.episodes?.some(e=>sourceGroups(e).some(([,list])=>list.length)))
   );
 }

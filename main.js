@@ -9,9 +9,11 @@ const state={type:'',region:'',genre:'',year:'',access:''};
 const accessHints={
   direct:'选择画质可检测本站线路。公版影片为无声版本。',
   ready:'按当前设备和网络检测，每次最多同时检查 3 部。切换来源可停止后续检测。',
-  free:'收录自平台免费区，点击「免费区」查看入口。实际可看集数和画质以平台为准。',
+  domestic:'爱奇艺免费目录、部分集免费和央视网公开节目。点片名查看具体版本与集数。',
+  free:'平台目录标为免费。剧集按当前专辑收录，实际播放权限和画质以平台为准。',
+  partial:'仅列出目录标为免费的集数。点「部分集免费」查看集号和版本。',
   public:'央视网公开节目，可在详情里选集。暂未核实能否全程免费观看。',
-  regional:'仅收录指定地区的免费或广告支持版本，其他地区可能无法观看。'
+  regional:'指定地区的广告免费版本或发行方合集。未核实你所在地区的播放权限。'
 };
 const key='yingxun.recent.v1';
 let recent=[];
@@ -48,7 +50,7 @@ function help(){
     el('h3','画质右边的数字是什么意思？'),
     el('p','数字代表这一集通过当前设备检测的片源数。0 表示没有可选的片源。选择画质后会测延迟、传输速度与稳定性。线路异常时优先尝试同画质的其他来源。'),
     el('h3','如何找免费版本？'),
-    el('p','在「全部来源」里选择「平台免费区」。点影片查看平台入口和收录依据。部分央视网节目支持先选集再跳转。「限区免费」只在标出的地区发现免费版本。'),
+    el('p','在「全部来源」中选「内地平台入口」，也可以单独看「平台免费区」或「部分集免费」。点片名查看具体集数和版本。长篇可先选集数范围，再跳转到原站。「限区入口」标出了适用地区。'),
     el('p','外站入口按收录时的页面分类，可能含广告、要求登录或仅部分集免费，不计入画质数量。部分年份来自平台上架日期。映寻不读取平台账号。选择「站内片源」可浏览本站版本，「站内可播检测」会逐部请求视频数据，消耗一定流量。'),
     el('h3','本地文件与播放记录'),
     el('p','多选本地文件可按文件名顺序选集。视频不会上传。最近 25 条搜索和播放记录保存在此浏览器，可在「记录」清空。'));
@@ -67,7 +69,7 @@ by('credits').onclick=()=>{
     el('p','视频来自 Wikimedia Commons，文件页标注为公有领域。中文片名为展示用译名。《幻影集》另提供本站转码的 540P 和 360P 版本。'),
     ...all.filter(f=>f.author).map(f=>link(f.title+' · '+f.author+' · '+f.year,f.urls[0].url)),
     el('h3','外站入口'),
-    el('p','2026 年 12 月 27 日收录。爱奇艺免费区、央视网公开节目和限区免费入口均跳转原网站。标记来自平台目录或地区索引，未逐部核实全片播放权限。影片详情提供对应出处。'),
+    el('p','2026 年 12 月 27 日收录。爱奇艺、央视网、地区平台和动画发行方的入口均跳转原网站。免费标记来自平台目录或地区索引，未逐部核实全片播放权限。分集依据可查看平台原始目录。'),
     el('h3','在线片目'),
     el('p','在线检索提供作品信息和条目链接。具体版本及播放权限见平台说明。'),
     link('Bangumi 番组计划','https://bgm.tv/'),link('Wikidata · CC0','https://www.wikidata.org/wiki/Wikidata:Data_access'));
@@ -90,25 +92,55 @@ by('history').onclick=()=>{
 function channels(film){
   const items=(film.urls||[]).filter(u=>u.access);
   // Show the selected category or the shared episode first, keeping the other versions.
-  return items.sort((a,b)=>Number(b.access===state.access)-Number(a.access===state.access)
-    || Number(!!linkedPart(b,term))-Number(!!linkedPart(a,term)));
+  const priority = {free:0,public:1,partial:2,regional:3};
+  return items.sort((a,b)=>Number(!!linkedPart(b,term))-Number(!!linkedPart(a,term))
+    || Number(b.access===state.access)-Number(a.access===state.access)
+    || priority[a.access]-priority[b.access]);
 }
 function externalEntry(u){
   const box=el('section','','channel');
   const title=el('h3',u.name);
-  const tags={free:'平台免费区',public:'公开节目',regional:'限区免费 · '+u.area};
+  const tags={free:'平台免费区',partial:'部分集免费',public:'公开节目',regional:'限区入口 · '+u.area};
   title.append(el('small',tags[u.access],u.access));
   const controls=el('div','','channelLinks');
   box.append(title,el('p',u.note),controls);
   if(u.parts?.length){
-    const select=el('select');
-    select.setAttribute('aria-label',u.name+'选集');
-    for(const [n] of u.parts)select.add(new Option('第 '+n+' 集',n));
     const part=linkedPart(u,term)||u.parts[0];
-    select.value=String(part[0]);
+    const select=el('select');
+    const name=u.name+' '+u.note.split(' · ')[0];
+    select.setAttribute('aria-label',name+'选集');
     const target=link('打开该集',part[1]);
-    select.onchange=()=>{target.href=u.parts[select.selectedIndex][1]};
-    controls.append(select,target,link('节目单',u.url));
+    const cctv=u.access==='public' && u.url.includes('/VIDA');
+    const proof=link(cctv?'节目单':'收录依据',cctv?u.url:u.proof);
+    function showParts(parts,selected=parts[0][0]){
+      select.replaceChildren(...parts.map(([n])=>new Option('第 '+n+' 集',n)));
+      select.value=String(selected);
+      select.onchange=()=>{
+        const [n,url]=parts[select.selectedIndex];
+        target.href=url;
+        if(u.proof.startsWith('https://pcw-api.iqiyi.com/')){
+          const dir=new URL(u.proof);
+          dir.searchParams.set('page',Math.ceil(n/100));
+          proof.href=dir.href;
+        }
+      };
+      select.onchange();
+    }
+    if(u.parts.length>100){
+      const range=el('select');
+      range.setAttribute('aria-label',name+'集数范围');
+      const pages=[];
+      for(let i=0;i<u.parts.length;i+=100){
+        const page=u.parts.slice(i,i+100);
+        range.add(new Option(page[0][0]+'–'+page.at(-1)[0]+' 集',pages.length));
+        pages.push(page);
+      }
+      range.selectedIndex=Math.floor(u.parts.indexOf(part)/100);
+      range.onchange=()=>showParts(pages[range.selectedIndex]);
+      controls.append(range);
+      showParts(pages[range.selectedIndex],part[0]);
+    }else showParts(u.parts,part[0]);
+    controls.append(select,target,proof);
   }else{
     controls.append(link('前往观看',u.url));
     if(u.proof!==u.url)controls.append(link('收录依据',u.proof));
@@ -152,7 +184,7 @@ function row(film){
   detail.append(el('strong',film.title),el('small',[film.year,film.region,film.type,film.caption||film.genres?.slice(0,2).join(' / ')].filter(Boolean).join('  ·  ')));
   about.append(cover,detail);
   const sources=channels(film), first=sources[0];
-  const labels={free:'免费区',public:first?.parts?'公开选集':'公开节目',regional:'限区 · '+first?.area};
+  const labels={free:'免费区',partial:'部分集免费',public:first?.parts?'公开选集':'公开节目',regional:'限区 · '+first?.area};
   const label=first?labels[first.access]:film.episodes?(film.episodes.length>1?'选集':'详情'):film.urls.length?'查看入口':'查看详情';
   const more=action(label,()=>filmInfo(film),'entry');
   if(first)more.classList.add(first.access);
