@@ -10,6 +10,22 @@ const packs=await Promise.all(["world","extra"].map(async name=>
   JSON.parse(await readFile(new URL("../"+name+".json",import.meta.url),"utf8"))));
 const data=core.concat(...packs.map(parseSupplement));
 const reply = body => new Response(JSON.stringify(body), {headers:{"Content-Type":"application/json"}});
+test("fast initial batch is a subset of the catalog with the original links and episodes",async t=>{
+  const bytes=await readFile(new URL("../preview.json",import.meta.url));
+  const preview=JSON.parse(bytes);
+  assert.ok(bytes.length<500000);
+  const popular=JSON.parse(await readFile(new URL("popular.json",import.meta.url)));
+  const names=new Set(popular.map(([, ,title,year])=>title+"|"+year));
+  assert.deepEqual(preview,raw.filter((f,i)=>i<500 || f.episodes || names.has(f.title+"|"+f.year)));
+  t.mock.method(globalThis,"fetch",async (url,options)=>{
+    assert.ok(url.pathname.endsWith("/preview.json"));
+    assert.equal(options.priority,"high");
+    return reply(preview);
+  });
+  const first=await loadCatalog(true);
+  assert.ok(searchMovies(first,"流浪地球2 2023")[0].urls.some(u=>u.access==="free"));
+  assert.equal(filterMovies(first,{access:"direct"}).length,filterMovies(core,{access:"direct"}).length);
+});
 test("independent supplemental catalogs survive a missing file without upgrading links to playback",async t=>{
   const payload={providers:[["A","regional","日本","https://example.org/",""]],
     rows:[["remote-1","测试",null,"短片","日本",0,0,[[0,"film","公开放映"]]]]};

@@ -420,12 +420,26 @@ function appendCatalog(rows,message){
   }
   draw();
 }
-let error='';
-try{
-  const catalog=await loadCatalog();
+function showBase(catalog,message){
   all=[...(local?[local]:[]),...builtin.slice(0,2),...catalog.slice(0,12),...builtin.slice(2)];
-  appendCatalog(catalog.slice(12),'正在补充海外片库…');
-}catch{error='基础片库读取失败，请刷新重试。'}
-const {films,incomplete}=await loadSupplements();
+  appendCatalog(catalog.slice(12),message);
+  if(!suggest.hidden)proposals();
+}
+// The small first batch is replaced in full, never added to the total.
+let error='',baseReady=false;
+const preview=loadCatalog(true).then(rows=>{
+  if(!baseReady)showBase(rows,'已显示首批作品，完整片库仍在加载…');
+},()=>{});
+const base=loadCatalog();
+const supplements=loadSupplements();
+try{
+  const catalog=await base;
+  baseReady=true;
+  showBase(catalog,'正在补充海外片库…');
+}catch{
+  await preview;
+  error='基础片库读取失败，请刷新重试。';
+}
+const {films,incomplete}=await supplements;
 appendCatalog(films,error+(incomplete?'部分海外片库读取失败，请刷新重试。':''));
 if(!suggest.hidden)proposals();

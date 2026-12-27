@@ -23,7 +23,7 @@
 
 ## 数据与复核
 
-- [基础片库](films.json) 优先加载。补充片库 [world.json](world.json) 和 [extra.json](extra.json) 共享来源字段，由 [catalog.js](catalog.js) 还原。一个文件读取失败时其余片库仍然可用。海外作品可搜原文，部分中文别名来自 [Wikidata](https://www.wikidata.org/wiki/Wikidata:Data_access)。
+- 首屏优先加载[首批作品](preview.json)，其中包含热门样本和站内片源。它是[基础片库](films.json)的子集，完整载入后自动替换，不重复计数。更新基础片库时运行 `node scripts/build-preview.mjs` 重新生成。补充片库 [world.json](world.json) 和 [extra.json](extra.json) 并行加载，共享来源字段，由 [catalog.js](catalog.js) 还原。海外作品可搜原文，部分中文别名来自 [Wikidata](https://www.wikidata.org/wiki/Wikidata:Data_access)。
 - 按平台作品网址、规范化片名、类型和年份等合并，辅以别名、时长、版本标记核对。电影与同名剧集或短片分开。年份可能是上架年，缺失时留空。跨语言、不同剪辑、同名作品仍可能有遗漏或误配。
 - 外站依据包括原站播放页、正片选集表和平台公开的点播目录。部分依据为 JSON 或 XML。来源包括 [Fawesome 电影目录](https://fawesome.tv/sitemaps/movies-pages.xml)、[Plex](https://watch.plex.tv/on-demand)、[加拿大国家电影局](https://www.nfb.ca/)、[Film Shortage](https://filmshortage.com/short-films/)、[Short of the Week](https://www.shortoftheweek.com/) 等。只收录有独立作品页和播放器的短片推荐，不收录影评或榜单页。
 - [Tubi](https://tubitv.com/help-center/About-Tubi/articles/4409975158043) 的新增电影链接来自[官方电影目录](https://tubitv.com/sitemap.xml)。批量收录时要求目录标为非直播且无须订阅，排除了标明在 2027 年 3 月前到期的条目。另有逐条核对的热门影视版本。实际可用范围以平台为准。

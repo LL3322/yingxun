@@ -1,7 +1,10 @@
 // Metadata only. Keep provider links next to results. No image or video requests.
 // https://bangumi.github.io/api/  https://www.wikidata.org/wiki/Wikidata:Data_access
-export async function loadCatalog() {
-  const res = await fetch(new URL("./films.json", import.meta.url), {credentials:"omit"});
+export async function loadCatalog(preview=false) {
+  const path=preview ? "./preview.json" : "./films.json";
+  const res = await fetch(new URL(path, import.meta.url), {
+    credentials:"omit",priority:preview ? "high" : "auto"
+  });
   if (!res.ok) throw new Error("本地片库读取失败");
   return parseCatalog(await res.json());
 }
@@ -23,7 +26,7 @@ export function parseSupplement({providers, rows}) {
 export async function loadSupplements() {
   const files = ["world.json","extra.json"];
   const results = await Promise.allSettled(files.map(async file => {
-    const res = await fetch(new URL(file,import.meta.url),{credentials:"omit"});
+    const res = await fetch(new URL(file,import.meta.url),{credentials:"omit",priority:"low"});
     if (!res.ok) throw new Error("扩展片库读取失败");
     return parseSupplement(await res.json());
   }));
