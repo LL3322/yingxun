@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#080e1b">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; img-src 'self' data:; style-src 'self'; media-src 'self' blob: https://upload.wikimedia.org; connect-src 'self' blob: https://dash.akamaized.net https://upload.wikimedia.org https://api.bgm.tv https://www.wikidata.org; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; img-src 'self' data:; style-src 'self'; media-src 'self' blob: https://upload.wikimedia.org; connect-src 'self' blob: https://dash.akamaized.net https://upload.wikimedia.org https://api.bgm.tv https://www.wikidata.org https://m.iqiyi.com https://pcw-api.iqiyi.com https://mobileso.bz.mgtv.com https://mobile-thor.api.mgtv.com https://commons.wikimedia.org https://archive.org; object-src 'none'; base-uri 'none'; form-action 'self'">
   <title>映寻 · 电影与动画搜索</title>
   <link rel="icon" href="mark.svg">
   <link rel="preload" as="image" href="lake.webp">
@@ -49,6 +49,7 @@
     <h2 id="heading">发现影片</h2><small id="total" aria-live="polite"></small>
     <select id="access" aria-label="按播放来源筛选">
       <option value="">全部来源</option>
+      <option id="liveOption" value="live" hidden>实时入口</option>
       <option value="offers">有外站入口</option>
       <option value="watch">非借阅入口</option>
       <option value="direct">站内片源</option>
@@ -60,6 +61,14 @@
       <option value="regional">限区入口</option>
       <option value="library">图书馆借阅</option>
     </select>
+  </div>
+  <div id="livePanel" hidden>
+    <details id="liveDetails">
+      <summary><span id="liveText" role="status"></span><i data-icon="down"></i></summary>
+      <div id="liveBreakdown"></div>
+    </details>
+    <button id="liveOnly" class="sub">只看实时</button>
+    <button id="retry" class="sub">重查</button>
   </div>
   <p id="notice" role="status"></p>
   <section id="list" aria-label="影片列表"></section>

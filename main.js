@@ -2,11 +2,13 @@ import {loadCatalog,loadSupplements,searchMovies,searchOnline,linkedPart} from '
 import {builtin,filterMovies,mergeFilms,localSeries} from './library.js';
 import {by,el,action,link,icon,toast,inspect,createQuality,closePopup,labelQ} from './controls.js';
 import {initWatch} from './watch.js';
+import {liveSources,checkSource,relevant,mergeLive,exactTitle} from './live.js';
 
 const input=by('query'), list=by('list'), suggest=by('suggestions');
 const info=by('info'), body=by('infoBody');
 const state={type:'',region:'',genre:'',year:'',access:''};
 const accessHints={
+  live:'只列本次查到的外站入口。点片名查看免费集数、版本和地区限制。',
   offers:'按作品计数，多个平台和分集只算一次。限区和借阅入口有使用条件，外站画质需在平台确认。',
   watch:'只看有非借阅入口的作品。包含内地平台和限区入口，部分作品仅开放部分集数。',
   direct:'选择画质可检测本站线路。公版影片为无声版本。',
@@ -35,8 +37,10 @@ const qualityButton=createQuality((...args)=>{if(info.open)info.close();play(...
 const play=initWatch({qualityButton,remember,toast});
 let all=builtin.slice(),matched=all,term='',limit=12,net,request=0,renderID=0,local=null;
 let issue='正在加载片库…',network='',cursor=-1,online=[];
+let localMatches=all,sources=[],extra=[],detailFilm=null;
 const isLink=value=>/https?:\/\/|www\.|b23\.tv\/|v\.qq\.com\/|bilibili\.com\//i.test(value);
 const openInfo=title=>{
+  detailFilm=null;
   closePopup();hideOptions();by('infoTitle').textContent=title;body.replaceChildren();
   if(!info.open)info.showModal();
 };
@@ -49,7 +53,9 @@ info.addEventListener('click',e=>{
 function help(){
   openInfo('搜索和播放');
   body.append(el('h3','先搜片名，也可以直接筛选'),
-    el('p','输入片名、别名或年份，按回车搜索。提交片名会同时查询本机片库、Bangumi 和 Wikidata。输入建议、已收录的影片链接和本地文件只在浏览器里处理。'),
+    el('p','输入片名、别名或年份，按回车搜索。提交片名或打开带片名的分享链接时，会查询爱奇艺、芒果TV、维基共享资源，英文片名还会查 Internet Archive。Bangumi 和 Wikidata 只补充资料。输入建议、粘贴的平台网址和本地文件只在浏览器里处理。'),
+    el('h3','实时搜索能找到什么？'),
+    el('p','点击搜索结果上方的实时查询行，可查看每个平台的结果，或重查。实时入口按不同网址计数，包括标为免费的电影、部分集和限区档案。实时查询仅检查公开目录，不代表已试播。会员、试看和权限不明的页面不计入入口。'),
     el('h3','画质右边的数字是什么意思？'),
     el('p','数字代表这一集通过当前设备检测的片源数。0 表示没有可选的片源。选择画质后会测延迟、传输速度与稳定性。线路异常时优先尝试同画质的其他来源。'),
     el('h3','如何找免费版本？'),
@@ -74,7 +80,7 @@ by('credits').onclick=()=>{
     el('h3','外站入口'),
     el('p','入口跳转原平台。免费标记来自收录时的平台目录、节目页或地区索引，未逐部核实全片播放权限。地区入口及图书馆借阅另列。年份缺失时不显示，部分年份来自平台上架日期。'),
     el('h3','在线片目'),
-    el('p','在线检索提供作品信息和条目链接。具体版本及播放权限见平台说明。'),
+    el('p','实时入口来自爱奇艺、芒果TV、维基共享资源和 Internet Archive 的公开页面。档案尺寸和许可标记取自原站元数据。其他在线片目仅补充作品信息。'),
     link('Bangumi 番组计划','https://bgm.tv/'),link('Wikidata · CC0','https://www.wikidata.org/wiki/Wikidata:Data_access'));
 };
 by('history').onclick=()=>{
@@ -93,21 +99,26 @@ by('history').onclick=()=>{
   body.append(action('清空记录',()=>{recent=[];store();info.close();toast('本机记录已清空')},'sub'));
 };
 function channels(film){
-  const items=(film.urls||[]).filter(u=>u.access && (state.access!=='watch' || u.access!=='library'));
+  const items=(film.urls||[]).filter(u=>u.access && (state.access!=='watch' || u.access!=='library') && (state.access!=='live'||u.live));
   // Show the selected category or the shared episode first, keeping the other versions.
   const priority = {free:0,public:1,partial:2,regional:3,library:4};
   return items.sort((a,b)=>Number(!!linkedPart(b,term))-Number(!!linkedPart(a,term))
     || Number(b.access===state.access)-Number(a.access===state.access)
-    || priority[a.access]-priority[b.access]);
+    || priority[a.access]-priority[b.access] || Number(!!b.live)-Number(!!a.live));
 }
+const restrictions={paid:'会员或付费',trial:'仅试看',unknown:'权限待确认'};
 function externalEntry(u){
   const box=el('section','','channel');
   const title=el('h3',u.name);
   const tags={free:'平台免费区',partial:'部分集免费',public:'公开节目',regional:'限区入口 · '+u.area,library:'需合作馆借阅证'};
-  title.append(el('small',tags[u.access],u.access));
+  title.append(el('small',(u.live?'实时 · ':'')+(tags[u.access]||restrictions[u.status]),u.access||'restricted'));
   const controls=el('div','','channelLinks');
   box.append(title,el('p',u.note),controls);
   if(u.parts?.length){
+    if(state.access==='live'&&u.oldParts){
+      u={...u,parts:u.parts.filter(([n])=>!u.oldParts.has(n))};
+      box.querySelector('p').textContent=u.note.split('。另有')[0];
+    }
     const part=linkedPart(u,term)||u.parts[0];
     const select=el('select');
     const name=u.name+' '+u.note.split(' · ')[0];
@@ -116,7 +127,7 @@ function externalEntry(u){
     const cctv=u.access==='public' && u.url.includes('/VIDA');
     const proof=link(cctv?'节目单':'收录依据',cctv?u.url:u.proof);
     function showParts(parts,selected=parts[0][0]){
-      select.replaceChildren(...parts.map(([n])=>new Option('第 '+n+' 集',n)));
+      select.replaceChildren(...parts.map(([n])=>new Option('第 '+n+' 集'+(u.oldParts?.has(n)?' · 片库':''),n)));
       select.value=String(selected);
       select.onchange=()=>{
         const [n,url]=parts[select.selectedIndex];
@@ -143,9 +154,10 @@ function externalEntry(u){
       controls.append(range);
       showParts(pages[range.selectedIndex],part[0]);
     }else showParts(u.parts,part[0]);
-    controls.append(select,target,proof);
+    controls.append(select,target);
+    if(u.proof!==u.url||cctv)controls.append(proof);
   }else{
-    controls.append(link(u.access==='library'?'前往借阅':'前往观看',u.url));
+    controls.append(link(!u.access?'查看平台页':u.access==='library'?'前往借阅':'前往观看',u.url));
     if(u.proof!==u.url)controls.append(link('收录依据',u.proof));
   }
   return box;
@@ -157,6 +169,7 @@ function displayName(film){
 }
 function filmInfo(film){
   openInfo(displayName(film));
+  detailFilm=film;
   body.append(el('p',[film.year,film.region,film.type,...(film.genres||[])].filter(Boolean).join(' · ')));
   if(film.episodes){
     body.append(el('p',film.local?'仅在当前浏览器播放。':[film.author,film.caption].filter(Boolean).join(' · ')));
@@ -173,9 +186,13 @@ function filmInfo(film){
     body.append(...sources.map(externalEntry),
       el('p','外站入口不计入站内画质。可看集数、收费和清晰度以平台当前页面为准。','hint'));
   }
+  const limited=film.urls.filter(u=>u.live&&!u.access);
+  if(limited.length&&state.access!=='live'){
+    body.append(el('h3','未确认可免费观看'),...limited.map(externalEntry));
+  }
   if(!film.episodes){
-    const others=(film.urls||[]).filter(u=>!u.access);
-    if(!sources.length)body.append(el('p','暂无站内片源。平台页面可能是资料、预告或付费内容。'));
+    const others=(film.urls||[]).filter(u=>!u.access&&!u.live);
+    if(!sources.length&&!limited.length)body.append(el('p','暂无站内片源。平台页面可能是资料、预告或付费内容。'));
     if(others.length)body.append(el('h3','其他平台与资料'),...others.map(u=>link(u.name,u.url)));
     const name=encodeURIComponent(film.title);
     body.append(el('h3','去平台搜索'),link('哔哩哔哩','https://search.bilibili.com/all?keyword='+name),link('腾讯视频','https://v.qq.com/x/search/?q='+name));
@@ -190,10 +207,13 @@ function row(film){
   }else cover.append(icon(film.local?'folder':film.type.includes('动')?'sparkle':film.type==='电影'?'film':'screen'));
   const detail=el('span','','movieText');
   detail.append(el('strong',displayName(film)),el('small',[film.year,film.region,film.type,film.caption||film.genres?.slice(0,2).join(' / ')].filter(Boolean).join('  ·  ')));
+  const current=film.urls.filter(u=>u.live);
+  if(current.some(u=>u.access))detail.firstChild.prepend(el('span','实时','liveLabel'));
   about.append(cover,detail);
   const sources=channels(film), first=sources[0];
   const labels={free:'免费区',partial:'部分集免费',public:first?.parts?'公开选集':'公开节目',regional:'限区 · '+first?.area,library:'图书馆借阅'};
-  const label=first?labels[first.access]:film.episodes?(film.episodes.length>1?'选集':'详情'):film.urls.length?'查看入口':'查看详情';
+  const label=first?labels[first.access]:film.episodes?(film.episodes.length>1?'选集':'详情'):
+    current.length?(current.every(u=>u.status===current[0].status)?restrictions[current[0].status]:'权限待确认'):'查看资料';
   const more=action(label,()=>filmInfo(film),'entry');
   if(first)more.classList.add(first.access);
   if(first||(!film.episodes&&film.urls.length))more.append(icon('external'));
@@ -219,9 +239,9 @@ function setupFilters(){
     facets={list:all,region,genre,year};
   }
   const choices=(id,values)=>[...new Set([...facets[id],...values.filter(Boolean)])];
-  setOptions('region',choices('region',online.map(f=>f.region)),'全部地区');
-  setOptions('genre',choices('genre',online.flatMap(f=>f.genres||[])),'全部题材');
-  setOptions('year',[...choices('year',online.map(f=>f.year).filter(y=>y>=2000)).sort((a,b)=>b-a),'old'],'全部年份');
+  setOptions('region',choices('region',extra.map(f=>f.region)),'全部地区');
+  setOptions('genre',choices('genre',extra.flatMap(f=>f.genres||[])),'全部题材');
+  setOptions('year',[...choices('year',extra.map(f=>f.year).filter(y=>y>=2000)).sort((a,b)=>b-a),'old'],'全部年份');
 }
 for(const type of ['','电影','动画电影','动漫','剧集','纪录片','短片','纪录短片']){
   const b=action(type||'全部',()=>{state.type=type;refresh()});
@@ -253,7 +273,7 @@ function draw(){
   for(const b of by('types').children)b.setAttribute('aria-pressed',String(b.dataset.type===state.type));
   by('filter').querySelector('span').textContent=[state.year,state.region,state.genre].filter(Boolean).length||'';
   by('heading').textContent=term?'搜索结果':'发现影片';
-  by('notice').textContent=[issue,accessHints[state.access],network].filter(Boolean).join('  ');
+  showLive();showNotice();
   const rows=filterMovies(matched,state);
   const paginate=visible=>{
     by('moreRows').hidden=visible.length<=limit;
@@ -271,10 +291,10 @@ function draw(){
     paginate(visible);
     if(visible.length)return;
     const empty=el('div','','empty');
-    const title=state.access==='ready'?'没有检测到可用片源':isLink(term)&&!matched.length?'未收录这个链接，请改用片名搜索':network.includes('正在')?'正在搜索在线片库…':'没有符合条件的影片';
+    const title=state.access==='ready'?'没有检测到可用片源':isLink(term)&&!matched.length?'未收录这个链接，请改用片名搜索':isPending()?'正在查询片源…':state.access==='live'?'暂无匹配的实时入口':'没有符合条件的影片';
     empty.append(el('h3',title));
     if(matched.length)empty.append(action('清除筛选',by('reset').onclick,'sub'));
-    else if(!network.includes('正在'))empty.append(action('浏览全部影片',()=>search('',true,''),'sub'));
+    else if(!isPending())empty.append(action('浏览全部影片',()=>search('',true,''),'sub'));
     list.append(empty);
   };
   if(state.access!=='ready')return show(rows);
@@ -314,39 +334,120 @@ function draw(){
     paginate(rows.filter(f=>found.has(f)));
   });
 }
-async function search(value,route=true,access=state.access){
+const isPending=()=>sources.some(s=>s.status==='pending');
+function showLive(){
+  const panel=by('livePanel');
+  panel.hidden=by('liveOption').hidden=!sources.length;
+  if(!sources.length)return;
+  const found=new Set(),pending=isPending();
+  let failures=0;
+  const lines=sources.map(s=>{
+    const urls=new Map(s.hits?.flatMap(f=>f.urls.map(u=>[u.url,u]))||[]);
+    const counts={free:0,partial:0,regional:0,paid:0,trial:0,unknown:0};
+    for(const [url,u] of urls){
+      if(u.access)found.add(url);
+      counts[u.access||u.status]++;
+    }
+    const labels={free:'免费区',partial:'部分集',regional:'限区',...restrictions};
+    const parts=Object.keys(counts).filter(k=>counts[k]).map(k=>labels[k]+' '+counts[k]);
+    const status={pending:'正在查询…',error:'连接或解析失败',timeout:'查询超时',done:parts.join(' · ')||'无匹配'};
+    if(['error','timeout'].includes(s.status))failures++;
+    const line=el('p');line.append(el('b',s.name),el('span',status[s.status]));return line;
+  });
+  const total=found.size,exact=exactTitle(term);
+  const same=new Set();
+  if(total)for(const f of matched){
+    if(!f.urls.some(u=>u.live&&u.access)||!exact(f))continue;
+    for(const u of f.urls)if(u.live&&u.access)same.add(u.url);
+  }
+  const result=same.size===total?'实时查到 '+total+' 个入口':'实时入口 · 同名 '+same.size+' · 相关 '+(total-same.size);
+  const label=pending?'正在查源'+(total?' · '+total+' 个入口':'…'):
+    failures===sources.length?'实时查询暂不可用':total?result:'未查到实时入口';
+  by('liveText').textContent=label+(!pending&&failures&&failures<sources.length?' · '+failures+' 站失败':'');
+  panel.dataset.state=pending?'pending':total?'found':'empty';
+  const canFilter=total>0||state.access==='live';
+  panel.classList.toggle('canFilter',canFilter);
+  by('liveOnly').hidden=!canFilter;
+  by('liveOnly').textContent=state.access==='live'?'全部来源':'只看实时';
+  by('retry').hidden=pending;
+  by('liveBreakdown').replaceChildren(...lines,el('span','按外站网址计数。会员、试看、权限不明和资料页不计入，完整播放权限以原站为准。'));
+}
+by('liveOnly').onclick=()=>{
+  by('access').value=state.access==='live'?'':'live';
+  by('access').dispatchEvent(new Event('change'));
+};
+by('retry').onclick=()=>search(term,false,state.access,true);
+
+function combine(){
+  const base=online.length?mergeFilms(localMatches,online):localMatches;
+  const live=sources.flatMap(s=>{
+    s.hits=relevant(s.films,term,localMatches);
+    return s.hits;
+  });
+  extra=[...live,...online];
+  matched=mergeLive(base,live,term);
+}
+
+// Background arrivals must not interrupt a quality choice or restart media probes.
+let waiting=false;
+function backgroundDraw(catalogChanged=false){
+  setupFilters();
+  if(state.access==='ready'&&!catalogChanged){
+    showLive();showNotice();
+    return;
+  }
+  if(info.open&&detailFilm){
+    const latest=matched.find(m=>m.id===detailFilm.id);
+    if(latest&&latest.urls.some(u=>u.live&&!detailFilm.urls.some(old=>old.url===u.url&&old.live))&&!by('updateDetail')){
+      const update=action('有新的查询结果，更新详情',()=>{
+        filmInfo(matched.find(m=>m.id===detailFilm.id)||detailFilm);
+      },'sub');
+      update.id='updateDetail';body.prepend(update);
+    }
+  }
+  if(!document.querySelector('.qmenu'))return draw();
+  if(waiting)return;
+  waiting=true;
+  const obs=new MutationObserver(()=>{
+    if(document.querySelector('.qmenu'))return;
+    obs.disconnect();waiting=false;draw();
+  });
+  obs.observe(document.body,{childList:true,subtree:true});
+}
+function showNotice(){
+  by('notice').textContent=[issue,accessHints[state.access],network].filter(Boolean).join('  ');
+}
+async function search(value,route=true,access=state.access,retry=false){
   hideOptions();
   const q=value.trim();input.value=term=q;by('clear').hidden=!term;
-  const id=++request;net?.abort();network='';online=[];
-  const lookup=!isLink(q)&&q.length<=60&&/\p{L}/u.test(q);
-  matched=searchMovies(all,q);
-  resetFilters(access);
+  const id=++request;net?.abort();network='';online=[];extra=[];
+  sources=liveSources(q);
+  if(!retry)by('liveDetails').open=false;
+  if(!sources.length&&access==='live')access='';
+  matched=localMatches=searchMovies(all,q);
+  if(!retry)resetFilters(access);
   if(route){
     updateLocation(true);
-    if(lookup)remember({title:q});
+    if(sources.length)remember({title:q});
   }
-  if(lookup)network='正在搜索在线片库…';
   refresh();
-  if(!lookup)return;
+  if(!sources.length)return;
   net=new AbortController();
-  try{
-    const extra=await searchOnline(q,{signal:net.signal});
+  const {signal}=net;
+  const update=()=>{
     if(id!==request)return;
-    online=extra;
-    const prior=matched.length;
-    matched=mergeFilms(matched,extra);
-    const count=matched.length-prior;
-    network=count?'在线补充 '+count+' 部 · Bangumi / Wikidata':'';
+    combine();backgroundDraw();
+  };
+  for(const source of sources)checkSource(source,q,signal).then(update);
+  try{
+    const results=await searchOnline(q,{signal});
+    if(id!==request)return;
+    online=results;
   }catch{
     if(id!==request)return;
-    network='在线检索暂不可用，已显示本机搜索结果。';
+    network='补充资料暂不可用。';
   }
-  if(document.querySelector('.qmenu')){
-    const obs=new MutationObserver(()=>{
-      if(document.querySelector('.qmenu'))return;
-      obs.disconnect();if(id===request){setupFilters();draw()}
-    });obs.observe(document.body,{childList:true,subtree:true});
-  }else{setupFilters();draw()}
+  update();
 }
 function hideOptions(){
   cursor=-1;suggest.hidden=true;input.setAttribute('aria-expanded','false');input.removeAttribute('aria-activedescendant');
@@ -402,23 +503,8 @@ window.addEventListener('hashchange',fromLocation);fromLocation();
 function appendCatalog(rows,message){
   issue=message;
   all=[...all,...rows];
-  const localMatches=searchMovies(all,term);
-  matched=online.length?mergeFilms(localMatches,online):localMatches;
-  setupFilters();
-  if(state.access==='ready' && !rows.some(f=>f.episodes)){
-    by('notice').textContent=[issue,accessHints[state.access],network].filter(Boolean).join('  ');
-    return;
-  }
-  if(document.querySelector('.qmenu')){
-    const id=renderID;
-    const obs=new MutationObserver(()=>{
-      if(document.querySelector('.qmenu'))return;
-      obs.disconnect();if(id===renderID)draw();
-    });
-    obs.observe(document.body,{childList:true,subtree:true});
-    return;
-  }
-  draw();
+  localMatches=searchMovies(all,term);
+  combine();backgroundDraw(rows.some(f=>f.episodes));
 }
 function showBase(catalog,message){
   all=[...(local?[local]:[]),...builtin.slice(0,2),...catalog.slice(0,12),...builtin.slice(2)];

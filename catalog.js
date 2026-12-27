@@ -71,7 +71,7 @@ export function parseCatalog(rows) {
 
 const normalized = s => String(s ?? "").normalize("NFKC").toLowerCase()
   .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-const compact = s => normalized(s).replaceAll(" ", "");
+export const compact = s => normalized(s).replaceAll(" ", "");
 const searchNames = new WeakMap();
 function namesFor(film) {
   let names = searchNames.get(film);
@@ -166,14 +166,14 @@ export function searchMovies(entries, query, limit=Infinity) {
 }
 
 // Never send shared URLs, email addresses, phone numbers, account tokens or pasted text.
-function keyword(query) {
+export function keyword(query) {
   const q = String(query ?? "").normalize("NFKC").trim().replace(/。$/, "");
   if (!q || q.length > 60 || !/^[\p{L}\p{N} 《》:：'·\-!?、()]+$/u.test(q) ||
       /https?:|www\b|(?:\d[ -]*){7}|[A-Za-z0-9]{21,}|\b(?:bv\w{10}|(?:av|ep|ss|md)\d+)|密码|验证码|账号|住址|电话|身份证|token|password/i.test(q)) return "";
-  if (!/\p{L}/u.test(q)) return "";
+  if (!/\p{L}/u.test(q) && !/^\d{1,3}$/.test(q)) return "";
   return q.replace(/[《》]/g, "").replace(/\s+/g, " ");
 }
-const clean = value => typeof value === "string" && value.length <= 140 &&
+export const clean = value => typeof value === "string" && value.length <= 140 &&
   !/[<>"\x00-\x1f\u202a-\u202e\u2066-\u2069]/.test(value) ? value.trim() : "";
 function region(text) {
   for (const [pattern, name] of [

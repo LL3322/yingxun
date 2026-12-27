@@ -58,6 +58,7 @@ export function sourceGroups(episode) {
 export function filterMovies(entries, f){
   const direct = f.access==='direct' || f.access==='ready';
   const matches = u => {
+    if (f.access==='live') return !!u.live && !!u.access;
     if (f.access==='offers') return !!u.access;
     if (f.access==='watch') return !!u.access && u.access!=='library';
     if (f.access==='domestic') return ['free','partial','public'].includes(u.access);
