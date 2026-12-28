@@ -135,6 +135,22 @@ const film = (...groups) => ({
   episodes:groups.map((sources,index)=>({title:'clip-'+index+'.mp4',sources}))
 });
 
+test('one verified menu file starts directly, but retry and other files still need a probe',async t=>{
+  const {play,video,by,requests}=harness(t);
+  const a=remote('only',720), b=remote('other',720);
+  const movie={...film([a]),local:false};
+  const verified={...a,latency:80,mbps:12};
+  await play(movie,0,720,{verified});
+  assert.equal(video.src,a.url);
+  assert.deepEqual(requests,[]);
+  video.dispatchEvent(new Event('error'));
+  await by('tap').onclick();
+  assert.deepEqual(requests,[a.url]);
+  await play({...film([b]),local:false},0,720,{verified});
+  assert.equal(video.src,b.url);
+  assert.deepEqual(requests,[a.url,b.url]);
+});
+
 test('a failing source switches to another source at the same quality and time, recording only once',async t=>{
   const {play,video,by,history,requests,selected} = harness(t);
   const a=remote('first',720), b=remote('second',720), lower=remote('lower',360);

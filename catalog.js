@@ -173,6 +173,10 @@ export function keyword(query) {
   if (!/\p{L}/u.test(q) && !/^\d{1,3}$/.test(q)) return "";
   return q.replace(/[《》]/g, "").replace(/\s+/g, " ");
 }
+// Keep a requested year for matching, without sending it as part of the title.
+export function titleOnly(query) {
+  return keyword(query).replace(/(?:\s+(?:18|19|20)\d{2}|\s*\((?:18|19|20)\d{2}\))$/, "").trim();
+}
 export const clean = value => typeof value === "string" && value.length <= 140 &&
   !/[<>"\x00-\x1f\u202a-\u202e\u2066-\u2069]/.test(value) ? value.trim() : "";
 function region(text) {
@@ -212,7 +216,9 @@ function wikidata(s) {
   const series = /电视剧|電視劇|劇集|剧集|影集|網絡劇|网络剧|series/i.test(desc);
   if ((!movie && !animation && !series) || /原声|原聲|歌曲|漫画|漫畫|游戏|遊戲|奖项|獎項|列表|角色|改编自电影|小說|小说|消歧义/.test(desc)) return null;
   const type = animation ? (movie ? "动画电影" : "动漫") : series ? "剧集" : "电影";
-  return item("wd-"+s.id, s.label, year, type, region(desc), "Wikidata", "https://www.wikidata.org/wiki/"+s.id);
+  const alias = s.match?.type === "alias" ? clean(s.match.text) : "";
+  return item("wd-"+s.id, s.label, year, type, region(desc), "Wikidata", "https://www.wikidata.org/wiki/"+s.id,
+    alias && alias !== s.label ? [alias] : []);
 }
 async function lookup(url, options, field, parse) {
   const res = await fetch(url, {credentials:"omit",referrerPolicy:"no-referrer",redirect:"error",...options});
@@ -222,8 +228,8 @@ async function lookup(url, options, field, parse) {
   return data[field].slice(0,20).map(parse).filter(Boolean);
 }
 
-export async function searchOnline(query, {signal}={}) {
-  const q = keyword(query);
+export async function searchOnline(query, {signal,onWikidata}={}) {
+  const q = titleOnly(query);
   if (!q) return [];
   const controller = new AbortController();
   const cancel = () => controller.abort();
@@ -239,7 +245,11 @@ export async function searchOnline(query, {signal}={}) {
         ...opts, method:"POST",headers:{"Content-Type":"application/json"},
         body:JSON.stringify({keyword:q,filter:{type:[2,6],nsfw:false}})
       },"data",bangumi),
-      lookup("https://www.wikidata.org/w/api.php?"+params,opts,"search",wikidata)
+      lookup("https://www.wikidata.org/w/api.php?"+params,opts,"search",wikidata).then(rows=>{
+        // Alias discovery should not wait for the slower of two independent sites.
+        if (!signal?.aborted && onWikidata) onWikidata(searchMovies(rows,query));
+        return rows;
+      })
     ]);
     signal?.throwIfAborted();
     const success = results.filter(x => x.status === "fulfilled");
@@ -251,12 +261,13 @@ export async function searchOnline(query, {signal}={}) {
       if (!first) rows.set(key,entry);
       else {
         if (first.region === "其他") first.region = entry.region;
+        first.aliases = [...new Set([...first.aliases,...entry.aliases])];
         if (!first.urls.some(u => u.url === entry.urls[0].url)) first.urls.push(...entry.urls);
       }
     }
     // Providers also return fuzzy matches, sometimes sharing just one character.
     // Keep titles and original-language aliases that actually match the search.
-    return searchMovies([...rows.values()], q);
+    return searchMovies([...rows.values()], query);
   } finally {
     clearTimeout(timeout);
     signal?.removeEventListener("abort",cancel);

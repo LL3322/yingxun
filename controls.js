@@ -107,7 +107,11 @@ export function createQuality(play,showOther){
       box.append(label);
       const rows=[];
       for(const [q,group] of groups){
-        const row=action('',()=>{closePopup();play(film,index,q)});
+        const row=action('',()=>{
+          const sample=samples.get(episode);
+          const verified=sample&&Date.now()-sample.at<45000?sample.hits.find(hit=>hit.quality===q):null;
+          closePopup();play(film,index,q,{verified});
+        });
         row.disabled=true;
         if(q===selected)row.classList.add('chosen');
         const count=el('b',group.length?'…':'0');

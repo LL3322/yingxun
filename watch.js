@@ -171,7 +171,7 @@ export function initWatch({qualityButton,remember,toast}) {
     } catch { fail(); }
   }
 
-  async function play(film,index,quality,allowFallback=false) {
+  async function play(film,index,quality,{allowFallback=false,verified}={}) {
     const entry = film.episodes?.[index];
     if (!entry) {toast?.('未找到这一集。'); return;}
     const same = current?.film.id === film.id && current.index === index;
@@ -203,7 +203,13 @@ export function initWatch({qualityButton,remember,toast}) {
       for (const q of choices) {
         const candidates = available.filter(src => (+src.quality || 0) === q);
         if (!candidates.length) continue;
-        const found = film.local ? candidates :
+        // For one native file the menu already checked the same bytes and dimensions.
+        // Explicit retries and episode changes do not pass a menu measurement.
+        const only = candidates.length===1 && candidates[0];
+        const reuse = verified && only && ['webm','mp4'].includes(only.kind) &&
+          only.kind===verified.kind && q===verified.quality &&
+          new URL(only.url,globalThis.location?.href).href===verified.url;
+        const found = film.local ? candidates : reuse ? [verified] :
           await probeSources(candidates,{signal:s.control.signal,deep:true});
         if (current !== s) return;
         if (found.length) {
@@ -216,7 +222,7 @@ export function initWatch({qualityButton,remember,toast}) {
     nextSource(s,at);
   }
   const change = index => {
-    if (current) play(current.film,index,current.quality,true);
+    if (current) play(current.film,index,current.quality,{allowFallback:true});
   };
   by('prev').onclick = () => change(current.index-1);
   by('next').onclick = () => change(current.index+1);

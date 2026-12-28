@@ -1,4 +1,4 @@
-import {compact,keyword,searchMovies} from './catalog.js';
+import {compact,keyword,searchMovies,titleOnly} from './catalog.js';
 import {iqiyi} from './iqiyi.js';
 import {mango} from './mango.js';
 import {commons} from './commons.js';
@@ -22,7 +22,7 @@ export async function checkSource(source,query,signal,timeout=9500){
   signal.addEventListener('abort',cancel,{once:true});
   const timer=setTimeout(cancel,timeout);
   try{
-    const phrase=q.replace(/\s+\(?(?:18|19|20)\d{2}\)?$/,'').trim();
+    const phrase=titleOnly(q);
     const films=await source.lookup(phrase,controller.signal);
     controller.signal.throwIfAborted();
     source.films=films;
@@ -46,7 +46,7 @@ export function relevant(films,query,local){
 }
 
 export function exactTitle(query){
-  const phrase=compact(keyword(query).replace(/\s+\(?(?:18|19|20)\d{2}\)?$/,''));
+  const phrase=compact(titleOnly(query));
   return f=>[f.title,...(f.aliases||[])].some(s=>compact(s)===phrase);
 }
 
