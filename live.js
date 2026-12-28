@@ -3,6 +3,7 @@ import {iqiyi} from './iqiyi.js';
 import {mango} from './mango.js';
 import {commons} from './commons.js';
 import {archive} from './archive.js';
+import {firstPlayableEpisode} from './library.js';
 
 // One independent deadline per source. Missing sites must not look like zero results.
 export function liveSources(query){
@@ -84,14 +85,23 @@ export function mergeLive(base,films,query){
       else urls[pos]=updated(urls[pos],link);
     }
     const index=i??rows.length;
-    rows[index]={...(prev||f),urls};
+    const merged={...(prev||f),urls};
+    // An online file may be the first playable edition of a catalog title.
+    // Keep the work's identity and never splice sources from different cuts.
+    if(firstPlayableEpisode(f)>=0&&(!prev||firstPlayableEpisode(prev)<0)){
+      merged.episodes=f.episodes;
+      merged.silent=f.silent;
+      merged.caption=f.caption;
+      merged.mediaPage=f.urls[0].url;
+    }
+    rows[index]=merged;
     if(f.year)byKey.set(key(f),index);
     for(const u of f.urls)byUrl.set(u.url,index);
   }
   // Keep the exact title ahead of sequels even if only a sequel is free.
   const exact=exactTitle(query);
   const rank=f=>{
-    const group=f.episodes?0:f.urls.some(u=>u.live&&u.access&&u.access!=='regional')?1:
+    const group=firstPlayableEpisode(f)>=0?0:f.urls.some(u=>u.live&&u.access&&u.access!=='regional')?1:
       f.urls.some(u=>u.access&&u.live)?2:f.urls.some(u=>u.access&&u.access!=='library')?3:f.urls.some(u=>u.live)?4:5;
     return group+(exact(f)?0:6);
   };

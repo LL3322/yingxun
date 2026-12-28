@@ -47,7 +47,7 @@ const samples=new WeakMap();
 export function inspect(episode,refresh=false,onChange){
   if(!episode)return Promise.resolve([]);
   const old=samples.get(episode);
-  if(old&&!refresh&&Date.now()-old.at<45000){
+  if(old&&!refresh&&(!old.done||old.hits.length>0&&Date.now()-old.at<45000)){
     if(onChange&&!old.done){old.listeners.add(onChange);onChange(old.hits)}
     return old.result;
   }
@@ -80,11 +80,19 @@ window.addEventListener('scroll',closePopup);
 by('watch').addEventListener('close',closePopup);
 by('info').addEventListener('close',closePopup);
 export const labelQ=q=>q===2160?'4K':q+'P';
-export function createQuality(play){
+function noSourceMessage(episode){
+  const v=document.createElement('video');
+  if(episode.sources.every(s=>s.kind==='webm'&&!v.canPlayType(s.mime||'video/webm')))
+    return '浏览器不支持此 WebM 视频，可换用新版 Chrome 试试';
+  if(navigator.onLine===false)return '当前离线，请联网后重试';
+  return '片源未通过检测，请重试或换个入口';
+}
+export function createQuality(play,showOther){
   return (film,index=0,selected=0)=>{
     const episode=film.episodes?.[index];
-    const button=action(selected?labelQ(selected):'选择画质',toggle,'quality');
-    if(episode)button.classList.add('available');
+    const groups=sourceGroups(episode);
+    if(!groups.some(([,files])=>files.length))return null;
+    const button=action(selected?labelQ(selected):'选择画质',toggle,'quality available');
     button.append(icon('down'));
     button.setAttribute('aria-label',film.title+' '+(selected?labelQ(selected):'选择画质'));
     button.setAttribute('aria-expanded','false');
@@ -98,7 +106,7 @@ export function createQuality(play){
       label.append(el('span',film.episodes?.length>1?'第 '+(index+1)+' 集画质':'画质'),el('span','可用片源'));
       box.append(label);
       const rows=[];
-      for(const [q,group] of sourceGroups(episode)){
+      for(const [q,group] of groups){
         const row=action('',()=>{closePopup();play(film,index,q)});
         row.disabled=true;
         if(q===selected)row.classList.add('chosen');
@@ -106,39 +114,46 @@ export function createQuality(play){
         row.append(el('span',labelQ(q)),count);box.append(row);
         rows.push({row,count,q,hasSources:group.length>0});
       }
-      const note=el('p',episode?'正在检测可用片源…':'暂未接入站内片源');
+      const note=el('p','正在检测可用片源…');
+      note.setAttribute('role','status');
       box.append(note);
-      if(episode){
-        const retry=action('重新检测',()=>{check(true)},'retry');
-        box.append(retry);
-        async function check(fresh){
-          retry.disabled=true;note.textContent='正在检测可用片源…';
-          for(const {row,count,hasSources} of rows){
-            row.disabled=true;count.textContent=hasSources?'…':'0';
-          }
-          const hits=await inspect(episode,fresh,partial=>{
-            if(!box.isConnected)return;
-            for(const {q,count,row} of rows){
-              const n=partial.filter(s=>s.quality===q).length;
-              if(n){count.textContent=n;row.disabled=false}
-            }
-          });
+      const retry=action('重新检测',()=>check(true),'retry');
+      box.append(retry);
+      const other=action('查看其他入口',()=>{closePopup();showOther(film)},'retry');
+      other.hidden=true;
+      if(!selected&&showOther&&film.urls?.some(u=>u.access))box.append(other);
+      async function check(fresh){
+        retry.disabled=true;other.hidden=true;
+        note.textContent='正在检测可用片源…';
+        for(const {row,count,hasSources} of rows){
+          row.disabled=true;count.textContent=hasSources?'…':'0';
+        }
+        const hits=await inspect(episode,fresh,partial=>{
           if(!box.isConnected)return;
           for(const {q,count,row} of rows){
-            const n=hits.filter(s=>s.quality===q).length;
-            count.textContent=n;row.disabled=n===0;
+            const n=partial.filter(s=>s.quality===q).length;
+            if(n){count.textContent=n;row.disabled=false}
           }
-          note.textContent=hits.length?'选定后自动优选线路':'未检出可用片源';
-          retry.disabled=false;
+        });
+        if(!box.isConnected)return;
+        for(const {q,count,row} of rows){
+          const n=hits.filter(s=>s.quality===q).length;
+          count.textContent=n;row.disabled=n===0;
         }
-        check(false);
+        note.textContent=hits.length?'选定后自动优选线路':noSourceMessage(episode);
+        other.hidden=hits.length>0;
+        retry.disabled=false;
+        position();
       }
       const owner=button.closest('dialog')||document.body;
       owner.append(box);
-      const r=button.getBoundingClientRect(), w=box.offsetWidth, h=box.offsetHeight;
-      const top=r.bottom+8+h<=innerHeight-8?r.bottom+8:Math.max(8,r.top-h-8);
-      box.style.left=Math.max(8,Math.min(innerWidth-w-8,r.right-w))+'px';
-      box.style.top=top+'px';
+      function position(){
+        const r=button.getBoundingClientRect(), w=box.offsetWidth, h=box.offsetHeight;
+        const top=r.bottom+8+h<=innerHeight-8?r.bottom+8:Math.max(8,r.top-h-8);
+        box.style.left=Math.max(8,Math.min(innerWidth-w-8,r.right-w))+'px';
+        box.style.top=top+'px';
+      }
+      position();check(false);
     }
     return button;
   };

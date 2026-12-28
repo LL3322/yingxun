@@ -1,8 +1,57 @@
-// Commons indexes all kinds of video. Only use file-page metadata and links.
+// A search reads only Commons metadata. The player probes the selected original later.
 const origin = "https://commons.wikimedia.org";
 const licensePattern = /^(?:Public domain|CC0|CC BY(?:-SA)? (?:[1234]\.0|2\.5))$/;
 const excluded = /\b(?:trailers?|teasers?|clips?|extracts?|excerpts?|scenes?|compilations?|interviews?|making of|behind the scenes|reviews?|promo|featurette|outtakes?|test|episode[s]?|part \d+)\b|预告|預告|片段|花絮|剪辑|剪輯|访谈|訪談|解说|解說|混剪|上集|下集|第\s*\d+\s*集/i;
 const disputed = /license review needed|disputed copyright|copyright violations|deletion requests|possibly unfree|no permission|no license/i;
+const videoTypes = new Map([
+  ["vp8",'video/webm; codecs="vp8"'],["V_VP8",'video/webm; codecs="vp8"'],
+  ["vp9",'video/webm; codecs="vp9"'],["V_VP9",'video/webm; codecs="vp9"'],
+  ["V_AV1","video/webm"] // No AV1 profile in getID3. Let the browser inspect the file.
+]);
+
+// getID3 metadata is encoded as nested name/value lists in the imageinfo API.
+function fields(items) {
+  if (!Array.isArray(items) || !items.every(item => typeof item?.name === "string")) return {};
+  const values = Object.fromEntries(items.map(({name,value}) => [name,value]));
+  return Object.keys(values).length === items.length ? values : {};
+}
+
+function silentOriginal(info,file) {
+  const {extmetadata:ext,url,size,metadata,duration,width,height} = info;
+  if (info.mime !== "video/webm" || !["Public domain","CC0"].includes(ext.LicenseShortName.value) ||
+      ext.Restrictions?.value !== "" || ext.AttributionRequired?.value !== "false" ||
+      ext.Copyrighted?.value !== "False" || !Number.isSafeInteger(size) || size < 1 ||
+      typeof url !== "string") return;
+
+  // Keep the exact Commons original, without tracking parameters. No redirected
+  // page, transcode template or other host is turned into a video candidate.
+  const path = url.split("?")[0];
+  const match = path.match(/^https:\/\/upload\.wikimedia\.org\/wikipedia\/commons\/([a-f0-9])\/\1[a-f0-9]\/([^/?#\\]+\.webm)$/i);
+  if (!match) return;
+  try {
+    if (decodeURIComponent(match[2]) !== file.slice(5).replaceAll(" ","_")) return;
+  } catch { return; }
+
+  // A "silent film" category can also describe a version with new music.
+  // Require a complete single video stream accounting for the container bitrate.
+  const meta = fields(metadata);
+  const video = fields(meta.video);
+  if (Object.hasOwn(meta,"audio") || Object.hasOwn(meta,"error") || !meta.GETID3_VERSION ||
+      !["webm","matroska"].includes(meta.fileformat) || meta.mime_type !== info.mime ||
+      meta.filesize !== size || meta.playtime_seconds !== duration ||
+      !Array.isArray(video.streams) || video.streams.length !== 1 ||
+      !Number.isFinite(video.bitrate) || Math.abs(video.bitrate - 8*size/duration) > 1) return;
+  const stream = fields(video.streams[0]?.value);
+  const mime = videoTypes.get(stream.dataformat);
+  const w = stream.resolution_x, h = stream.resolution_y;
+  if (!mime || video.dataformat !== stream.dataformat ||
+      ![w,h].every(n => Number.isSafeInteger(n) && n > 0 && n <= 16384) ||
+      video.resolution_x !== w || video.resolution_y !== h ||
+      stream.display_unit !== "pixels" || stream.display_x !== width || stream.display_y !== height) return;
+  return {name:"Wikimedia 原片",kind:"webm",mime,
+    width:w,quality:h,...(width !== w || height !== h ? {displaySize:[width,height]} : {}),
+    bytes:size,bitrate:Math.round(video.bitrate),url:path};
+}
 
 function movie(page) {
   const {title:file, pageid, ns} = page ?? {};
@@ -44,8 +93,15 @@ function movie(page) {
     /documentary films/i.test(categories) ? "纪录片" : "电影";
   const url = origin+"/wiki/File:"+encodeURIComponent(file.slice(5).replaceAll(" ","_"));
   const note = width+"×"+height+" · 约 "+Math.round(duration/60)+" 分钟 · 页面标注 "+license;
-  return {id:"commons-"+pageid,title,year,type,region:"其他",genres:[],aliases,
-    urls:[{name:"维基共享资源",access:"regional",area:"部分地区",url,proof:url,note,live:true}]};
+  const credit = {name:"维基共享资源",access:"regional",area:"部分地区",url,proof:url,note,live:true};
+  const film = {id:"commons-"+pageid,title,year,type,region:"其他",genres:[],aliases,urls:[credit]};
+  const source = silentOriginal(info,file);
+  if (source) {
+    film.silent = true;
+    film.caption = "无声版 · 约 "+Math.round(duration/60)+" 分钟";
+    film.episodes = [{title:"正片",sources:[source]}];
+  }
+  return film;
 }
 
 export async function commons(q,signal) {
@@ -55,7 +111,8 @@ export async function commons(q,signal) {
     action:"query",origin:"*",format:"json",formatversion:"2",
     generator:"search",gsrnamespace:"6",gsrlimit:"12",
     gsrsearch:'filetype:video filesize:>10000 intitle:"'+title+'"',
-    prop:"imageinfo",iiprop:"size|mime|extmetadata",iiextmetadatafilter:"LicenseShortName|Categories"
+    prop:"imageinfo",iiprop:"url|size|mime|metadata|extmetadata",
+    iiextmetadatafilter:"LicenseShortName|Categories|Restrictions|Copyrighted|AttributionRequired"
   });
   const response = await fetch(origin+"/w/api.php?"+params,{
     credentials:"omit",referrerPolicy:"no-referrer",redirect:"error",cache:"no-store",signal

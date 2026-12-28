@@ -63,7 +63,13 @@ h1{font-size:clamp(32px,2.65vw,43px);font-weight:600;letter-spacing:.06em;text-s
 #reset{margin-left:auto;font-size:14px;min-height:36px}
 select{background:#19243a;color:#f2f5ff;border:1px solid var(--line);border-radius:9px;padding:0 7px;height:37px}
 .summary{gap:12px;margin:29px 0 8px;min-height:34px}
-#access{margin-left:auto;color:#d5deff;font-size:14px;flex:none}
+.totals{margin-right:auto;display:flex;align-items:center;gap:5px 12px;flex-wrap:wrap}
+#directOnly{gap:5px;flex:none;color:#b9c6ff;background:#536bd71a;border:1px solid #8399ff3d;border-radius:9px;padding:0 12px;height:37px;font-size:14px}
+#directOnly i,.platform i{width:14px;height:14px}
+#directOnly[aria-pressed=true]{background:#5266e6;color:white}
+#directOnly:disabled{background:none;color:var(--muted);border-color:transparent}
+#directCount{font-variant-numeric:tabular-nums}
+#access{color:#d5deff;font-size:14px;flex:none}
 #total{font-variant-numeric:tabular-nums}
 #livePanel{display:flex;align-items:flex-start;gap:16px;margin:7px 0;color:#b9c7de;font-size:14px}
 #liveDetails{flex:1;min-width:0}
@@ -98,6 +104,9 @@ select{background:#19243a;color:#f2f5ff;border:1px solid var(--line);border-radi
 .regional{color:#efc489}
 .library{color:#c2b6ff}
 .entry i,#infoBody a i{width:15px;height:15px}
+.platform,.unavailable{display:inline-flex;align-items:center;justify-content:center;gap:5px;width:121px;min-height:39px;border-radius:10px;font-size:14px}
+.platform{background:#1b2949;color:#c6d5ff}
+.unavailable{color:var(--muted)}
 .quality{white-space:nowrap;height:39px;width:121px;gap:12px;border-radius:10px;background:#172138;color:#c1cee4;font-size:14px}
 .quality i,#moreRows i{width:16px;height:16px}
 .quality.available{background:#5266e6;color:#fff}
@@ -168,6 +177,7 @@ dialog::backdrop{background:#020610c9;backdrop-filter:blur(6px)}
   .nav-actions button:hover,.entry:hover,.about:hover strong{color:#acbfff}
   .qmenu button:not(:disabled):hover,.recent:hover,.option:hover,.bar button:hover,.playtools>button:not(:disabled):hover{background:var(--tint)}
   .quality:hover{background:#223357}
+  .platform:hover,#directOnly[aria-pressed=false]:not(:disabled):hover{background:#263a69;color:#fff}
   .quality.available:hover,.accent:hover{background:#6879ff}
 }
 @media(max-width:900px){
@@ -203,6 +213,8 @@ dialog::backdrop{background:#020610c9;backdrop-filter:blur(6px)}
   #more select{flex:1;font-size:13px;padding:0 2px}
   #reset{margin:0;font-size:13px}
   .summary{gap:9px;margin:16px 0 3px}
+  .totals{gap:2px 7px}
+  #directOnly{padding:0 8px;height:36px;font-size:13px;gap:4px}
   #livePanel{font-size:13px;gap:12px;margin:3px 0;position:relative}
   #liveDetails{flex-basis:100%}
   #livePanel summary{gap:6px;padding-right:36px}
@@ -223,6 +235,9 @@ dialog::backdrop{background:#020610c9;backdrop-filter:blur(6px)}
   .movieText small{font-size:12px;line-height:1.5}
   .actions{flex-direction:column-reverse;gap:2px}
   .quality{width:91px;gap:5px;font-size:13px;height:36px}
+  .platform,.unavailable{width:96px;min-height:36px;font-size:13px}
+  .platform i{width:13px;height:13px}
+  .actions .entry{max-width:112px;text-align:center}
   .entry{min-height:33px;font-size:12px}
   .entry i{width:13px}
   footer{gap:16px}
@@ -242,6 +257,9 @@ dialog::backdrop{background:#020610c9;backdrop-filter:blur(6px)}
 }
 @media(max-width:385px){
   .summary{gap:6px}
+  #directOnly{padding:0 5px;font-size:12px}
+  #directOnly i{display:none}
+  .summary h2{font-size:15px}
   #total{line-height:1.4}
   .channelLinks{gap:7px}
   .nav-actions{gap:11px}

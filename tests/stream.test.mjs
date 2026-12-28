@@ -105,10 +105,14 @@ test('same-site MP4, VP9 and AV1 selection, malformed media and unsafe addresses
   assert.deepEqual(Buffer.from(await blob.arrayBuffer()),init);
 });
 
-test('WebM quality counts exclude mismatched frame sizes in both probe modes',async()=>{
+test('WebM and MP4 quality counts exclude mismatched frame sizes in both probe modes',async()=>{
   fakeBrowser(); // Metadata reports 1280 × 720 for each URL.
-  globalThis.fetch = async () => new Response(Buffer.from([26,69,223,163]),{status:206});
+  globalThis.fetch = async url => new Response(url.endsWith('.mp4') ? init : Buffer.from([26,69,223,163]),{status:206});
   const sources = [
+    {kind:'mp4',url:'./match.mp4',width:1280,quality:720},
+    {kind:'mp4',url:'./aspect.mp4',width:1279,quality:720,displaySize:[1280,720]},
+    {kind:'mp4',url:'./wrong-width.mp4',width:1440,quality:720},
+    {kind:'mp4',url:'./wrong-height.mp4',width:1280,quality:1080},
     {kind:'webm',url:'./match.webm',width:1280,quality:720},
     {kind:'webm',url:'./aspect.webm',width:1279,quality:720,displaySize:[1280,720]},
     {kind:'webm',url:'./unknown-aspect.webm',width:1279,quality:720},
@@ -122,9 +126,70 @@ test('WebM quality counts exclude mismatched frame sizes in both probe modes',as
     const found = await probeSources(sources,{deep,onHit:s=>hits.push(s)});
     for (const list of [hits,found]) {
       assert.deepEqual(list.map(s=>new URL(s.url).pathname).sort(),
-        ['/library/aspect.webm','/library/legacy.webm','/library/match.webm']);
+        ['/library/aspect.mp4','/library/aspect.webm','/library/legacy.webm','/library/match.mp4','/library/match.webm']);
     }
   }
+});
+
+test('deep probing only reads one native prefix per unopposed quality after URL deduplication',async()=>{
+  fakeBrowser();
+  const ranges=[];
+  globalThis.fetch=async (_,opts)=>{
+    ranges.push(opts.headers.Range);
+    return new Response(init,{status:206});
+  };
+  const found=await probeSources([
+    {kind:'mp4',url:'./high.mp4',quality:720},
+    {kind:'mp4',url:'./high.mp4#t=10',quality:720},
+    {kind:'mp4',url:'./low.mp4',quality:360}
+  ],{deep:true});
+  assert.deepEqual(ranges,['bytes=0-32767','bytes=0-32767']);
+  assert.equal(found.length,2);
+  assert.ok(found.every(s=>s.stability===null));
+});
+
+test('deep native comparisons keep verified files after transient errors but reject invalid or denied data',async()=>{
+  fakeBrowser();
+  const counts={};
+  globalThis.fetch=async url=>{
+    const name=new URL(url).pathname.split('/').at(-1);
+    const n=counts[name]=(counts[name]||0)+1;
+    if (name==='offline' || (name==='interrupted' && n===2)) throw TypeError('connection reset');
+    if (name==='unavailable' && n===3) return new Response(null,{status:503});
+    if (name==='denied' && n===2) return new Response(null,{status:403});
+    if (name==='invalid' && n===2) return new Response('<html>');
+    return new Response(init,{status:206});
+  };
+  const candidates=['good','interrupted','unavailable','denied','invalid','offline']
+    .map(name=>({name,kind:'mp4',url:'./'+name,quality:720}));
+  const found=await probeSources(candidates,{deep:true});
+  assert.deepEqual(counts,{good:3,interrupted:2,unavailable:3,denied:2,invalid:2,offline:1});
+  assert.deepEqual(found.map(s=>s.name).sort(),['good','interrupted','unavailable']);
+  assert.ok(found.find(s=>s.name==='good').stability>0);
+  assert.ok(found.filter(s=>s.name!=='good').every(s=>s.stability===null));
+});
+
+test('later DASH probes stay mandatory and aborting an optional native sample cancels all results',async()=>{
+  fakeBrowser();
+  globalThis.fetch=async url=>{
+    const n=part(url);
+    if (n===51) throw TypeError('connection reset');
+    return new Response(n?chunk(n):init,{status:206});
+  };
+  assert.deepEqual(await probeSources([bunnySources()[2]],{deep:true}),[]);
+  const ctl=new AbortController();
+  const hits=[];
+  let calls=0;
+  globalThis.fetch=async ()=>{
+    if (++calls===3) {
+      ctl.abort();
+      throw TypeError('connection reset');
+    }
+    return new Response(init,{status:206});
+  };
+  const sources=['a','b'].map(name=>({kind:'mp4',url:'./'+name,quality:720}));
+  await assert.rejects(probeSources(sources,{signal:ctl.signal,deep:true,onHit:s=>hits.push(s)}),{name:'AbortError'});
+  assert.deepEqual(hits,[]);
 });
 
 test('aborted measurements and downloads do not report successful results',async()=>{

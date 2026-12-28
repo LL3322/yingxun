@@ -12,7 +12,7 @@ function page({title="《小城之春》1948年.webm", license="Public domain",
 const response = body => new Response(JSON.stringify(body),{headers:{"Content-Type":"application/json"}});
 const results = pages => response({batchcomplete:true,query:{pages}});
 
-test("one anonymous metadata search yields only external Commons pages", async t=>{
+test("one anonymous metadata search yields only links when there is no track evidence", async t=>{
   const {signal} = new AbortController();
   const request = t.mock.method(globalThis,"fetch",async (url,options)=>{
     const u = new URL(url);
@@ -20,7 +20,8 @@ test("one anonymous metadata search yields only external Commons pages", async t
     assert.equal(u.searchParams.get("origin"),"*");
     assert.equal(u.searchParams.get("gsrnamespace"),"6");
     assert.equal(u.searchParams.get("gsrsearch"),'filetype:video filesize:>10000 intitle:"小城之春"');
-    assert.equal(u.searchParams.get("iiprop"),"size|mime|extmetadata");
+    assert.equal(u.searchParams.get("iiprop"),"url|size|mime|metadata|extmetadata");
+    assert.equal(u.searchParams.get("iiextmetadatafilter"),"LicenseShortName|Categories|Restrictions|Copyrighted|AttributionRequired");
     assert.deepEqual(options,{credentials:"omit",referrerPolicy:"no-referrer",cache:"no-store",redirect:"error",signal});
     return results([
       {...page({title:"Spring in a Small Town (小城之春).webm",width:640,height:480}),pageid:186672660},
@@ -38,6 +39,67 @@ test("one anonymous metadata search yields only external Commons pages", async t
   assert.equal(rows[1].title,"小城之春");
   assert.deepEqual(rows[1].aliases,["Spring in a Small Town"]);
   assert.equal(rows[1].year,1948);
+});
+
+const entries = obj => Object.entries(obj).map(([name,value])=>({name,value}));
+const filmUrl = "https://upload.wikimedia.org/wikipedia/commons/9/9f/Sherlock_Holmes_%281916%29.webm";
+function silent({url=filmUrl+"?utm_campaign=imageinfo",info={},meta={},track={},ext={},video={}}={}) {
+  const size=1702012262, duration=6856.015;
+  const stream = {dataformat:"V_VP9",resolution_x:1440,resolution_y:1080,
+    display_unit:"pixels",display_x:1440,display_y:1080,...track};
+  const metadata = entries({GETID3_VERSION:"1.9.21-202109171300",filesize:size,playtime_seconds:duration,
+    fileformat:"webm",mime_type:"video/webm",video:entries({...stream,bitrate:8*size/duration,
+      streams:[{name:"4789467268a1e585",value:entries(stream)}],...video}),...meta});
+  const row = page({title:"Sherlock Holmes (1916).webm",categories:"Silent films videos|Videos of films from 1916",
+    width:1440,duration,size,url,metadata,...info});
+  Object.assign(row.imageinfo[0].extmetadata,{Restrictions:{value:""},Copyrighted:{value:"False"},
+    AttributionRequired:{value:"false"},...ext});
+  return row;
+}
+
+test("a complete video-only Commons track becomes a candidate without fetching media", async t=>{
+  const request = t.mock.method(globalThis,"fetch",async ()=>results([silent()]));
+  const [film] = await commons("Sherlock Holmes 1916");
+  assert.equal(request.mock.callCount(),1);
+  assert.equal(film.title,"Sherlock Holmes");
+  assert.equal(film.year,1916);
+  assert.equal(film.silent,true);
+  assert.equal(film.caption,"无声版 · 约 114 分钟");
+  assert.match(film.urls[0].url,/\/wiki\/File:Sherlock_Holmes_\(1916\)\.webm$/);
+  assert.deepEqual(film.episodes,[{title:"正片",sources:[{
+    kind:"webm",name:"Wikimedia 原片",mime:'video/webm; codecs="vp9"',width:1440,quality:1080,
+    bytes:1702012262,bitrate:1986008,url:filmUrl
+  }]}]);
+});
+
+test("uses the stream's coded size and preserves a verified non-square pixel display pair", async t=>{
+  t.mock.method(globalThis,"fetch",async ()=>results([silent({
+    info:{width:501,height:360,license:"CC0"},
+    track:{resolution_x:500,resolution_y:360,display_x:501,display_y:360,dataformat:"vp8"}
+  })]));
+  const [film] = await commons("Sherlock Holmes");
+  const src = film.episodes[0].sources[0];
+  assert.deepEqual([src.width,src.quality,src.displaySize],[500,360,[501,360]]);
+});
+
+test("rejects soundtrack editions, incomplete metadata, inconsistent rights and unrelated URLs as player sources", async t=>{
+  const cases = [
+    {meta:{audio:entries({dataformat:"A_OPUS"})}}, {meta:{audio:[]}}, {meta:{error:["partial metadata"]}},
+    {info:{metadata:null}}, {video:{streams:[]}}, {video:{bitrate:192000}}, {meta:{filesize:100}},
+    {track:{dataformat:"unknown"}}, {track:{display_y:100}}, {track:{resolution_y:0}},
+    {ext:{Restrictions:{value:"restriction"}}}, {ext:{AttributionRequired:{value:"true"}}},
+    {info:{license:"CC BY-SA 4.0"}}, {ext:{Copyrighted:{value:"True"}}},
+    {url:filmUrl.replace("https:","http:")}, {url:filmUrl.replace(".org/",".org.example.org/")},
+    {url:filmUrl.replace("upload","name@upload")}, {url:filmUrl.replace("Sherlock","Different")},
+    {url:filmUrl.replace("/9/9f/","/9/9f/../")}, {url:filmUrl.replace("Holmes","%fa")}
+  ];
+  t.mock.method(globalThis,"fetch",async ()=>results([silent(cases.shift())]));
+  while (cases.length) {
+    const [row] = await commons("Sherlock Holmes");
+    assert.equal(row.episodes,undefined);
+    assert.equal(row.silent,undefined);
+    assert.equal(row.urls[0].name,"维基共享资源");
+  }
 });
 
 test("uses measured dimensions from metadata, original film years and explicit short-film categories",async t=>{

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {archive} from '../archive.js';
 import {iqiyi} from '../iqiyi.js';
 import {checkSource,liveSources,relevant,mergeLive,exactTitle} from '../live.js';
-import {filterMovies} from '../library.js';
+import {filterMovies,firstPlayableEpisode} from '../library.js';
 
 const signal=new AbortController().signal;
 const vid=(n,paid=false)=>({itemNumber:n,itemLink:'http://www.iqiyi.com/v_abc'+n+'.html',
@@ -78,6 +78,30 @@ test('catalog refresh leaves live URLs visible, updates stale badges and never m
   assert.deepEqual(before[0].urls,[old,other]);
   assert.equal(mergeLive([], [film('free')],'小城之春').length,1);
   assert.equal(mergeLive(before,[film('free')],'小城之春').length,3);
+});
+test('live media adds a quality menu to the matching edition only and keeps the catalog immutable',()=>{
+  const old=Object.freeze(row('Sherlock Holmes',1916,'电影',[{url:file}]));
+  const remake=row(old.title,1922);
+  const online={...row(old.title,1916,'电影',[{url:'https://commons.wikimedia.org/wiki/File:A.webm',live:true,access:'regional'}]),
+    id:'online-version',silent:true,caption:'无声版',episodes:[{title:'正片',sources:[{url:'a.webm',quality:1080}]}]};
+  const otherCut={...online,urls:[{url:'https://commons.wikimedia.org/wiki/File:B.webm',live:true,access:'regional'}],
+    episodes:[{title:'不同剪辑',sources:[{url:'b.webm',quality:360}]}]};
+  const entries=mergeLive([remake,old],[online,otherCut],old.title);
+  assert.equal(entries.length,2);
+  assert.equal(entries[0].id,old.id);
+  assert.equal(entries[0].mediaPage,online.urls[0].url);
+  assert.equal(entries[0].urls.length,3);
+  assert.equal(entries[0].episodes,online.episodes);
+  assert.equal(entries[0].silent,true);
+  assert.equal(firstPlayableEpisode(entries[1]),-1);
+  assert.deepEqual(filterMovies(entries,{access:'direct'}),[entries[0]]);
+  assert.equal(firstPlayableEpisode(old),-1);
+  assert.deepEqual(old.urls,[{url:file}]);
+  const existing={...old,episodes:[{sources:[]},...otherCut.episodes]};
+  const [merged]=mergeLive([existing],[online],old.title);
+  assert.equal(merged.episodes,existing.episodes);
+  assert.equal(firstPlayableEpisode(merged),1);
+  assert.equal(merged.mediaPage,undefined);
 });
 test('older episodes outside the checked page are marked separately, checked paid ones are removed',()=>{
   const proof='https://pcw-api.iqiyi.com/albums/album/avlistinfo?aid=99&page=1&size=100';

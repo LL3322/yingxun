@@ -70,7 +70,7 @@ async function read(url, { signal, limit, timeout = 16000, asBlob = false, progr
     });
     const latency = performance.now() - t0;
     if (!response.ok || !response.body || (!limit && response.status !== 200))
-      throw Error('无法读取视频文件。');
+      throw Object.assign(Error('无法读取视频文件。'),{status:response.status});
     const reader = response.body.getReader();
     const expected = Number(response.headers.get('content-length'));
     const pieces = [];
@@ -147,7 +147,7 @@ async function testNative(source,signal) {
         if (!v.videoWidth || !v.videoHeight || !(v.duration > 0)) return fail();
         // Some Commons transcodes use non-square pixels. Accept only the coded
         // dimensions or the exact alternate display pair observed for that file.
-        if (source.kind === 'webm' && source.width != null) {
+        if ((source.kind === 'webm' || source.kind === 'mp4') && source.width != null) {
           const matches = (w,h) => v.videoWidth === w && v.videoHeight === h;
           if (!matches(source.width,source.quality) &&
               !matches(source.displaySize?.[0],source.displaySize?.[1])) return fail();
@@ -167,7 +167,7 @@ async function testNative(source,signal) {
   }
 }
 
-async function measure(source,signal,deep) {
+async function measure(source,signal,deep,hasAlternative) {
   const dash = source.kind === 'dash';
   if (!dash && source.mime && !document.createElement('video').canPlayType(source.mime)) return null;
   if (dash) {
@@ -183,10 +183,23 @@ async function measure(source,signal,deep) {
     const init = await read(source.url,{signal,limit:4096,timeout:5000});
     if (!initOK(init.data)) return null;
   }
+  // DASH checks distinct fragments. For a single native URL there is no
+  // competing route to rank and repeated reads would all hit the same prefix.
+  const repeat = deep && (dash || hasAlternative);
   const values = [];
-  for (const n of deep ? [1,51,132] : [1]) {
-    const sample = await read(dash ? segmentUrl(source,n) : source.url,
-      {signal,limit:deep ? 256*1024 : 32*1024, timeout:deep ? 8500 : 5000});
+  for (const n of repeat ? [1,51,132] : [1]) {
+    let sample;
+    try {
+      sample = await read(dash ? segmentUrl(source,n) : source.url,
+        {signal,limit:repeat ? 256*1024 : 32*1024, timeout:deep ? 8500 : 5000});
+    } catch (err) {
+      cancelled(signal);
+      // Keep a verified native file as a backup if an optional timing sample
+      // times out. Never ignore an access denial or a bad container signature.
+      const transient = !err.status || err.status >= 500 || [408,429].includes(err.status);
+      if (dash || !values.length || !transient) throw err;
+      break;
+    }
     if (dash && !validPrefix(sample.data)) return null;
     if (source.kind === 'mp4' && ascii(sample.data,4) !== 'ftyp') return null;
     if (source.kind === 'webm' && view(sample.data).getUint32(0) !== 0x1a45dfa3) return null;
@@ -195,11 +208,11 @@ async function measure(source,signal,deep) {
   }
   const mean = key => values.reduce((sum,v) => sum + v[key],0) / values.length;
   const latency = mean('latency'), mbps = mean('mbps');
-  const stability = deep && mbps > 0 ? Math.min(...values.map(v=>v.mbps)) / mbps : null;
+  const stability = values.length === 3 && mbps > 0 ? Math.min(...values.map(v=>v.mbps)) / mbps : null;
   const target = source.bitrate ? source.bitrate / 1e6 : 4;
   const speed = mbps / (target + mbps);
   const response = 200 / (200 + latency);
-  const score = deep ? 55*speed + 20*response + 25*(stability || 0) : 65*speed + 35*response;
+  const score = repeat ? 55*speed + 20*response + 25*(stability || 0) : 65*speed + 35*response;
   return { ...source, latency, mbps, stability, score };
 }
 
@@ -224,9 +237,11 @@ export async function probeSources(sources,{signal,deep=false,onHit}={}) {
       if (!unique.has(source.url)) unique.set(source.url,source);
     } catch { /* discard invalid addresses without hiding valid siblings */ }
   }
+  const counts = new Map();
+  for (const {quality} of unique.values()) counts.set(quality,(counts.get(quality) || 0)+1);
   const hits = await parallel([...unique.values()],deep ? 2 : 4,async source => {
     let hit;
-    try { hit=await measure(source,signal,deep); }
+    try { hit=await measure(source,signal,deep,counts.get(source.quality)>1); }
     catch { cancelled(signal); return null; }
     cancelled(signal);
     if(hit)onHit?.(hit);

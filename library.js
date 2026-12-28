@@ -55,6 +55,11 @@ export function sourceGroups(episode) {
   return [...data].sort(([a],[b])=>b-a);
 }
 
+// A catalog link, even a link to a free episode, cannot be fed to <video>.
+export function firstPlayableEpisode(film){
+  return film.episodes?.findIndex(ep=>sourceGroups(ep).some(([,files])=>files.length)) ?? -1;
+}
+
 export function filterMovies(entries, f){
   const direct = f.access==='direct' || f.access==='ready';
   const matches = u => {
@@ -70,7 +75,7 @@ export function filterMovies(entries, f){
     (!f.genre || m.genres?.includes(f.genre)) &&
     (!f.year || (f.year==='old'?m.year>0&&m.year<2000:f.year===String(m.year))) &&
     (!f.access || direct || m.urls?.some(matches)) &&
-    (!(f.ready || direct) || m.episodes?.some(e=>sourceGroups(e).some(([,list])=>list.length)))
+    (!(f.ready || direct) || firstPlayableEpisode(m)>=0)
   );
 }
 

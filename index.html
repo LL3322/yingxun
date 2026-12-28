@@ -46,7 +46,8 @@
     <button id="reset">重置筛选</button>
   </section>
   <div class="summary">
-    <h2 id="heading">发现影片</h2><small id="total" aria-live="polite"></small>
+    <div class="totals"><h2 id="heading">发现影片</h2><small id="total" aria-live="polite"></small></div>
+    <button id="directOnly" aria-pressed="false" aria-controls="list"><i data-icon="play"></i>站内片源 <span id="directCount"></span></button>
     <select id="access" aria-label="按播放来源筛选">
       <option value="">全部来源</option>
       <option id="liveOption" value="live" hidden>实时入口</option>
